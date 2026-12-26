@@ -4,6 +4,8 @@ Last updated 26 December 2026.
 
 ## State
 
+**Public for ages 16+ since 26 December** (place 133815615409156, universe 10794811454), with the owner's yes. **Publishing over this place now changes the live game. Ask first.** Genre Sports & Racing / Racing. Rated **Moderate**: Violence (Repeated/Mild), because cars hit walls, and Unplayable gambling content, because of Monaco's casino building (`make.casino` in `Sights.luau`); removing it and answering again should give Mild. Under-16s cannot play: that needs the 1,000 Robux fee (or Plus/Premium) and 100 engaged 16+ players. The partner and team names are still the real ones, which `NOTICE.md` warns about. Sections below that call the game private are older.
+
 All eight labs, driving, saving and all 25 circuits are written, and `build/AERO.rbxl` is built. The code is on GitHub (Jonathanishere1/aero-roblox, public).
 
 ### The realism pass (finished 24 December)
