@@ -1,5 +1,5 @@
 """Draws the cover and the icon of the Roblox page: the game's own car model in AERO colours, with no team or partner names.
-blender -b -P tools/cover/scene.py -- <cover|icon> <out.png> [scale %] [samples]"""
+blender -b -P tools/cover/scene.py -- <cover|icon|home> <out.png> [scale %] [samples]"""
 import bpy, sys, os, glob, math
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -85,7 +85,7 @@ print("PARTS", sorted({o.name.split(".")[0] for o in body}))
 # ---- the room: one seamless red sheet
 def flat(name, c, rough, spec=.5):
     m = bpy.data.materials.new(name); m.use_nodes = True; q = bsdf(m); q.inputs["Base Color"].default_value = (*c, 1); q.inputs["Roughness"].default_value = rough; q.inputs["Specular IOR Level"].default_value = spec; return m
-CAM = dict(cover=((-4.75, -4.25, .86), (1.02, .0, .66), 44.5, (1920, 1080)), icon=((-5.0, -3.3, .95), (.56, 0, .84), 60.5, (1024, 1024)))[KIND]
+CAM = dict(cover=((-4.75, -4.25, .86), (1.02, .0, .66), 44.5, (1920, 1080)), icon=((-5.0, -3.3, .95), (.56, 0, .84), 60.5, (1024, 1024)), home=((-5.6, -3.7, 1.75), (1.05, 0, .52), 49, (1920, 1080)))[KIND]
 eye, aim, lens, size = Vector(CAM[0]), Vector(CAM[1]), CAM[2], CAM[3]
 view = (aim - eye); view.z = 0; view.normalize(); right = Vector((view.y, -view.x, 0))
 back = 6.4 # metres from the aim point to the wall
@@ -95,7 +95,7 @@ for d, z in prof:
     for s in (-24, 24): p = aim + view * d + right * s; vs.append((p.x, p.y, z))
 for i in range(len(prof) - 1): fs.append((2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2))
 me = bpy.data.meshes.new("sweep"); me.from_pydata(vs, [], fs); me.polygons.foreach_set("use_smooth", [True] * len(fs)); sweep = bpy.data.objects.new("sweep", me); sc.collection.objects.link(sweep)
-sweep.data.materials.append(flat("sweep", (.47, .007, .005), .5, .3))
+sweep.data.materials.append(flat("sweep", (.47, .007, .005) if KIND != "home" else (.006, .010, .022), .5, .3))
 
 # ---- the name, standing on the floor behind the car
 def word(text, h, d, s, depth=.30, z=0.0, space=1.0):
@@ -105,7 +105,8 @@ def word(text, h, d, s, depth=.30, z=0.0, space=1.0):
     rot = Matrix((( right.x, 0, -view.x, 0), (right.y, 0, -view.y, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
     p = aim + view * d + right * s
     o.matrix_world = Matrix.Translation((p.x, p.y, z)) @ rot @ Matrix.Scale(k, 4) @ Matrix.Translation((0, -y0, 0)); o.data.materials.append(flat("letters", (.86, .85, .83), .5)); return o
-if KIND == "cover": word("AERO", 2.16, 3.6, .16, z=.66, space=1.06)
+if KIND == "home": word("AERO", 1.75, 3.9, .1, z=.62, space=1.08)
+elif KIND == "cover": word("AERO", 2.16, 3.6, .16, z=.66, space=1.06)
 else: word("AERO", 1.66, 3.2, .0, z=.92, space=.97)
 
 # ---- wind-tunnel smoke: threads that follow the measured height of the car
@@ -132,7 +133,9 @@ def thread(y, z0, gap, r=.0085):
     o = bpy.data.objects.new("smoke", c); sc.collection.objects.link(o); o.data.materials.append(SM)
 SM = bpy.data.materials.new("smoke"); SM.use_nodes = True; q = bsdf(SM); q.inputs["Base Color"].default_value = (1, .50, .01, 1); q.inputs["Roughness"].default_value = .6; q.inputs["Emission Color"].default_value = (1, .50, .01, 1); q.inputs["Emission Strength"].default_value = .45
 if os.environ.get("SMOKE", "1") == "1":
-    for i in range(7): thread(0.0, .34 + i * .15, .035 + i * .085)
+    for i in range(7):
+        if KIND == "home": thread(1.25, .16 + i * .085, .01 + i * .02)
+        else: thread(0.0, .34 + i * .15, .035 + i * .085)
 
 # ---- markings on the tyre walls that face the camera, laid on the measured rubber
 tm = bpy.data.materials.new("tyremark"); tm.use_nodes = True; q = bsdf(tm); tt = tm.node_tree.nodes.new("ShaderNodeTexImage"); tt.image = bpy.data.images.load(ROOT + "/build/cover/tyre.png"); tm.node_tree.links.new(tt.outputs["Color"], q.inputs["Base Color"]); tm.node_tree.links.new(tt.outputs["Alpha"], q.inputs["Alpha"]); q.inputs["Roughness"].default_value = .55
@@ -160,6 +163,7 @@ wd = bpy.data.worlds.new("w"); sc.world = wd; wd.use_nodes = True; wd.node_tree.
 
 cam = bpy.data.cameras.new("c"); cam.lens = lens; cam.clip_end = 200; o = bpy.data.objects.new("c", cam); sc.collection.objects.link(o); sc.camera = o; o.location = eye; o.rotation_euler = (aim - eye).to_track_quat("-Z", "Y").to_euler()
 if KIND == "cover": cam.shift_y = .048
+if KIND == "home": cam.shift_y = .03
 sc.render.engine = "CYCLES"; sc.render.resolution_x, sc.render.resolution_y = size; sc.render.resolution_percentage = SCALE
 cy = sc.cycles; cy.samples = SPP; cy.use_adaptive_sampling = True; cy.adaptive_threshold = .02; cy.use_denoising = True; cy.denoiser = "OPENIMAGEDENOISE"; cy.max_bounces = 6; cy.sample_clamp_indirect = 6
 pr = bpy.context.preferences.addons["cycles"].preferences; pr.compute_device_type = "METAL"; pr.get_devices()
