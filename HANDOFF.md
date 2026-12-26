@@ -178,7 +178,7 @@ The project was called APEX. Folders, code, the place file, painted names and th
 
 ## Pictures for the Roblox page (2026-12-25)
 
-- `docs/roblox-page/aero-thumbnail-1920x1080.png` and `aero-icon-1024.png`. Not uploaded yet (owner's yes needed).
+- `docs/roblox-page/aero-thumbnail-1920x1080.png` and `aero-icon-1024.png`. Both uploaded on 2026-12-25 and past Roblox's review: icon, and the picture on the Experience Detail Page. The Home Page thumbnail slot is still empty.
 - Rendered in Blender from the game's own car model (`build/cars`, Ferrari shape) in AERO's own paint: no team, partner or tyre names. No car in the game has this paint.
 - To change them: `python3 tools/cover/livery.py`, then `~/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/cover/scene.py -- cover|icon <absolute path.png> 100 96` (about a minute each; the first run ever compiles for several minutes). The letters use Titillium Web, copied from Studio to `build/cover/title.ttf`.
 
