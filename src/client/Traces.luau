@@ -151,6 +151,9 @@ function Traces.new(parent, p, o)
 			if h > 26 then
 				-- round values up the side
 				local st = if t.step and hi - lo < 12 then 2 else Chart.nice(hi - lo, h / 19)
+				while t.step and st / (hi - lo) * h < 13 do
+					st *= 2
+				end
 				for v = math.ceil(lo / st - 1e-6) * st, hi + st * 1e-6, st do
 					local at = Y(v)
 					if at > y + 2 and at < y + h - 1 then
@@ -161,7 +164,18 @@ function Traces.new(parent, p, o)
 					end
 				end
 			else
-				canvas:text(if t.step then string.format("%.0f", hi) else short(hi), LM - 5, y + 7, "right", C.ink3, 11.5, F.num)
+				-- too low for a scale: only the highest round value
+				local st = if t.step then 1 else Chart.nice(hi - lo, 2)
+				local v = math.floor(hi / st + 1e-6) * st
+				canvas:text(
+					if hi >= 1000 then short(v) else Chart.short(v, st),
+					LM - 5,
+					math.clamp(Y(v), y + 6, y + math.max(6, h - 4)),
+					"right",
+					C.ink3,
+					11.5,
+					F.num
+				)
 			end
 			if lo < 0 and hi > 0 then
 				canvas:rect(LM, math.floor(Y(0)), pxn, 1, C.line2)
@@ -250,7 +264,15 @@ function Traces.new(parent, p, o)
 						at, most = i, l.y[i]
 					end
 				end
-				canvas:text(string.format("%.0f", most * k), math.clamp(X(s[at]), LM + 60, right - 14), Y(most * k) + 9, "center", C.ink, 11.5, F.num)
+				canvas:text(
+					string.format("%.0f", most * k),
+					math.clamp(X(s[at]), LM + 60, math.max(LM + 60, right - 14)),
+					Y(most * k) + 9,
+					"center",
+					C.ink,
+					11.5,
+					F.num
+				)
 			end
 			if h > 15 then
 				local l = canvas:text(t.name, LM + 4, y + 9, "left", C.ink2, 13, F.head)
@@ -312,11 +334,7 @@ function Traces.new(parent, p, o)
 		local i = math.clamp(math.floor(at / (o.length / n) + 0.5) + 1, 1, n)
 		for _, r in reads do
 			local v = (r.l.y[i] or 0) * (r.l.k or 1)
-			local text = string.format(`%.{r.t.dp or 0}f`, v)
-			if tonumber(text) == 0 then
-				text = string.gsub(text, "^%-", "")
-			end
-			r.v.Text = (string.gsub(text, "^%-", "\u{2212}")) .. (if r.unit and r.t.unit ~= "" then ` {r.t.unit}` else "")
+			r.v.Text = UI.num(v, r.t.dp) .. (if r.unit and r.t.unit ~= "" then ` {r.t.unit}` else "")
 			r.dot.Visible = on
 			r.dot.Position = px(x, math.clamp(r.g.y + r.g.h - (v - r.g.lo) / (r.g.hi - r.g.lo) * r.g.h, r.g.y, r.g.y + r.g.h))
 		end

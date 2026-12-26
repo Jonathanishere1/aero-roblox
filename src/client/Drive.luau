@@ -40,6 +40,7 @@ local opts = {
 	help = { steer = true, traction = true, brakes = true, stability = true, gears = true, keep = false },
 }
 Drive.opts = opts
+local TOUCH = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local CAMS = { { "chase", "Chase" }, { "cockpit", "Cockpit" }, { "onboard", "Onboard" }, { "nose", "Nose" } }
 local car: any -- the driven car
 local life: any -- its tyres, fuel and recording
@@ -132,7 +133,17 @@ Drive.pack, Drive.unpack = pack, unpackLap
 -- ---- controls ---------------------------------------------------------------------------------------------------------------
 local held = {}
 local pad = { x = 0, rt = 0, lt = 0, a = false, back = false, used = false }
+local fingers = { left = {}, right = {}, go = {}, stop = {}, boost = {} } -- the touches on each button
 local touch = { left = false, right = false, go = false, stop = false, boost = false }
+--- Forgets every key, stick and finger, so that nothing stays pressed after a pause.
+local function letGo()
+	table.clear(held)
+	for k in touch do
+		touch[k] = false
+		table.clear(fingers[k])
+	end
+	pad.x, pad.rt, pad.lt, pad.a, pad.back = 0, 0, 0, false, false
+end
 local function setPhase(p)
 	Drive.phase = p
 	if ui then
@@ -140,7 +151,7 @@ local function setPhase(p)
 	end
 end
 function Drive.pause()
-	table.clear(held)
+	letGo()
 	if Drive.phase == "run" or Drive.phase == "lights" then
 		setPhase("pause")
 	end
@@ -156,6 +167,9 @@ function Drive.nextCam()
 		end
 	end
 	saveOptions()
+	if Drive.phase == "pause" and paintMenu then
+		paintMenu() -- a press that lands just as the window loses the focus changes the camera under the open menu
+	end
 end
 local function gears(d)
 	if car and not opts.help.gears then
@@ -240,7 +254,7 @@ local function listen()
 		end
 		local playing = Drive.phase == "run" or Drive.phase == "lights"
 		if not playing then
-			if k == KEY.P and Drive.phase == "pause" then
+			if (k == KEY.P or k == KEY.DPadUp or k == KEY.ButtonSelect) and Drive.phase == "pause" then
 				Drive.resume()
 			elseif k == KEY.Return or k == KEY.KeypadEnter or (k == KEY.ButtonA and not GuiService.SelectedObject) then
 				forward()
@@ -381,7 +395,10 @@ function Drive.prepare()
 	job += 1
 	local mine = job
 	Drive.ready = false
-	car, Drive.car = nil, nil
+	car, Drive.car, best = nil, nil, nil
+	if paintMenu then
+		paintMenu() -- the best lap and the list of laps belong to the choice before
+	end
 	local function state(text, k)
 		if ui and mine == job then
 			ui.loading(text, k)
@@ -696,7 +713,14 @@ local function frame(dt)
 		end
 		stuck = if math.abs(car.u) < 2.5 and inp.throttle > 0.5 and car.off then stuck + dt else 0
 		if stuck > 1.6 and msg.t < 0.3 then
-			say("Press R to go back to the road", true, 1)
+			say(
+				if pad.used
+					then "D-pad down takes you back to the road"
+					elseif TOUCH then "Reset takes you back to the road"
+					else "Press R to go back to the road",
+				true,
+				1
+			)
 		end
 	end
 	msg.t = math.max(0, msg.t - dt)
@@ -907,7 +931,8 @@ local function screen()
 	UI.button(row, "Camera", Drive.nextCam, { small = true })
 	UI.button(row, "Reset", Drive.reset, { small = true })
 	-- touch controls
-	if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+	local shifters, pads = {}, new("Frame", { Size = UDim2.fromScale(1, 1), Parent = hud })
+	if TOUCH then
 		mapHost.Position = UDim2.new(0, 14, 0, down + 34)
 		mapHost.AnchorPoint = Vector2.zero
 		right.Visible = false
@@ -918,9 +943,12 @@ local function screen()
 				{ "go", "Go", 1, -122, 104, 128 },
 				{ "stop", "Brake", 1, -236, 104, 104 },
 				{ "boost", "Boost", 1, -122, 104, 52 },
+				{ "down", "\u{2212}", 1, -236, 49, 52 },
+				{ "up", "+", 1, -181, 49, 52 },
 			}
 		do
-			local up = if q[1] == "boost" then -154 else -18
+			local gear = if q[1] == "up" then 1 elseif q[1] == "down" then -1 else nil
+			local up = if q[1] == "boost" then -154 elseif gear then -130 else -18
 			local b = new("TextButton", {
 				Text = q[2],
 				TextSize = 18,
@@ -931,20 +959,28 @@ local function screen()
 				Size = px(q[5], q[6]),
 				AnchorPoint = Vector2.new(0, 1),
 				Position = UDim2.new(q[3], q[4], 1, up),
-				Parent = hud,
+				Parent = pads,
 			})
 			UI.stroke(b, C.line2)
-			local count = 0
+			if gear then
+				b.TextSize = 24
+				table.insert(shifters, b)
+				b.Activated:Connect(function()
+					gears(gear)
+				end)
+				continue
+			end
+			local on = fingers[q[1]]
 			b.InputBegan:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.Touch then
-					count += 1
+					on[input] = true
 					touch[q[1]] = true
 				end
 			end)
 			b.InputEnded:Connect(function(input)
 				if input.UserInputType == Enum.UserInputType.Touch then
-					count = math.max(0, count - 1)
-					touch[q[1]] = count > 0
+					on[input] = nil
+					touch[q[1]] = next(on) ~= nil
 				end
 			end)
 		end
@@ -1050,8 +1086,8 @@ local function screen()
 			UI.seg(line("Weather"), { { 0, "Dry" }, { 0.3, "Damp" }, { 0.65, "Wet" } }, w, function(v)
 				local c = table.clone(S.cond)
 				c.wetness = v
-				Store.set({ cond = c, compound = if v == 0 then "soft" elseif v == 0.3 then "intermediate" else "wet" })
-				paintMenu()
+				-- the worn tyres of a race lap do not go along
+				Store.set({ cond = c, compound = if v == 0 then "soft" elseif v == 0.3 then "intermediate" else "wet", tyre = false, lapNote = false })
 				task.spawn(Drive.prepare)
 			end, { width = "fill" })
 			local tyres = {}
@@ -1059,7 +1095,7 @@ local function screen()
 				tyres[i] = { c, Vehicle.COMPOUNDS[c].label }
 			end
 			UI.select(line("Tyres"), tyres, S.compound, function(v)
-				Store.set({ compound = v })
+				Store.set({ compound = v, tyre = false, lapNote = false })
 				task.spawn(Drive.prepare)
 			end)
 			local fuels, listed = {}, false
@@ -1071,7 +1107,7 @@ local function screen()
 				table.insert(fuels, 1, { S.fuel, string.format("%.0f kg", S.fuel) })
 			end
 			UI.select(line("Fuel"), fuels, S.fuel, function(v)
-				Store.set({ fuel = v })
+				Store.set({ fuel = v, tyre = false, lapNote = false })
 				task.spawn(Drive.prepare)
 			end)
 		end
@@ -1118,7 +1154,7 @@ local function screen()
 					Drive.leave(laps[i])
 				end,
 			})
-			UI.note(box, "Click a lap to open it in Telemetry, beside the simulated lap. Red laps left the road.")
+			UI.note(box, UI.words("Click a lap to open it in Telemetry, beside the simulated lap. Red laps left the road."))
 			local worst = laps[1].losses
 			if worst and #worst > 0 then
 				UI.text(box, `Where lap {laps[1].number} lost time to the simulation`, { size = 14.5, color = C.ink2 })
@@ -1133,7 +1169,7 @@ local function screen()
 			if not menu then
 				UI.button(box, "Fresh tyres and fuel", function()
 					life:fresh()
-					say("Fresh tyres and a full tank", false, 3)
+					say("Fresh tyres and fuel", false, 3)
 					Drive.resume()
 				end, { small = true })
 			end
@@ -1164,15 +1200,24 @@ local function screen()
 			end)
 		end
 		local keys = UI.box(list, { pad = { 16, 6, 16, 10 }, gap = 0 })
-		UI.table(keys, { { "Controls", 2.4, true }, { "Keyboard", 3.4, true }, { "Controller", 2, true } }, KEYS)
-		if S.savesOff then
-			UI.note(keys, "Best laps last until you leave, because Roblox did not load your saved data.")
+		if TOUCH then
+			UI.text(keys, "Controls", { size = 16.5, font = F.bold })
+			UI.note(
+				keys,
+				"Steer with the buttons on the left. Go, brake and boost are on the right. Holding Brake at a standstill reverses. Shift buttons appear when automatic gears are off."
+			)
+		else
+			UI.table(keys, { { "Controls", 2.4, true }, { "Keyboard", 3.4, true }, { "Controller", 2, true } }, KEYS)
+		end
+		if S.lapsOff then
+			UI.note(keys, "Best laps here last until you leave, because Roblox did not load your saved data.")
 		end
 		start:set({ text = if menu then "Start" else "Continue", enabled = Drive.ready })
 		again.gui.Visible, change.gui.Visible = not menu, not menu
 	end
 	function self.loading(text, k)
 		load.Visible = text ~= nil
+		list.Size = UDim2.new(1, 0, 1, if text then -150 else -110) -- the room of the loading bar goes to the choices
 		veil.Visible = text ~= nil and car == nil
 		if text then
 			loadWord.Text = text
@@ -1195,6 +1240,11 @@ local function screen()
 		card.Visible = p == "menu" or p == "pause"
 		shade.Visible = p == "pause"
 		hud.Visible = p ~= "menu"
+		-- the menu lies over these
+		row.Visible, pads.Visible, mapHost.Visible = p ~= "pause", p ~= "pause", p ~= "pause"
+		for _, b in shifters do
+			b.Visible = not opts.help.gears
+		end
 		lampRow.Visible = p == "lights"
 		self.fit()
 		if card.Visible then
@@ -1232,7 +1282,8 @@ local function screen()
 			return
 		end
 		slow = 0
-		rubber.Visible = UI.size.X > 1080
+		mid.Visible = opts.cam ~= "cockpit" or TOUCH -- it would cover the wheel's display, which shows the same; on a phone that is too small to read
+		rubber.Visible = UI.size.X > 1080 and Drive.phase ~= "pause"
 		if rubber.Visible then
 			setRubber(life.surf, life.C, (life.wearF + life.wearR) / 2, life:fuelLeft(), car.bF)
 		end
@@ -1326,7 +1377,7 @@ function Drive.leave(show)
 		l:Disconnect()
 	end
 	table.clear(links)
-	table.clear(held)
+	letGo()
 	resized:Disconnect()
 	if sound then
 		sound:destroy()
@@ -1350,7 +1401,7 @@ function Drive.leave(show)
 	ui.root:Destroy()
 	ui, paintMenu = nil, nil
 	App.hide(false)
-	App.open(if show then "telemetry" elseif came == "circuit" or came == "telemetry" then came else "circuit")
+	App.open(if show then "telemetry" else came)
 	if show then
 		Store.showLap(show)
 	end

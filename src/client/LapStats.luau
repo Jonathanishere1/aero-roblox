@@ -43,12 +43,11 @@ local function pieces(body, p)
 	for k = 1, count do
 		total += math.min(x[k], y[k])
 	end
-	UI.text(
+	UI.rest(
 		bar,
 		if same
 			then "Average speed in each piece of the lap. Choose a comparison car to see where time is won."
-			else string.format("Up: %s is slower than %s. The quicker of the two in every piece would make %s.", first, second, UI.lapText(total)),
-		{ size = 14, color = C.ink3, wrap = false }
+			else string.format("Up: %s is slower than %s. The quicker of the two in every piece would make %s.", first, second, UI.lapText(total))
 	)
 	local mid, good, bad = {}, {}, {}
 	local each = file.length / count
@@ -93,7 +92,7 @@ local function pieces(body, p)
 				local at = X(q.s / 1000)
 				g:line(at, b.y1 - 5, at, b.y1, C.ink3, 1)
 				if at - last > 17 then
-					g:text(tostring(q.n), at, b.y1 - 12, "center", C.ink3, 12)
+					g:text(tostring(q.n), at, b.y1 - 12, "center", C.ink, 12)
 					last = at
 				end
 			end
@@ -194,11 +193,11 @@ local function figures(body, _)
 		{ "Lowest rear ride height, mm", "", 1, x.hR, y.hR },
 	})
 	tab(1, "Tyres and brakes", {
-		{ "Mean front surface, C", "", 0, x.tF, y.tF },
-		{ "Mean rear surface, C", "", 0, x.tR, y.tR },
-		{ "Hottest surface, C", "", 0, x.tMax, y.tMax },
+		{ "Mean front surface, °C", "", 0, x.tF, y.tF },
+		{ "Mean rear surface, °C", "", 0, x.tR, y.tR },
+		{ "Hottest surface, °C", "", 0, x.tMax, y.tMax },
 		{ "Wear over the lap, %", "", 2, a.wearLap * 100, b.wearLap * 100 },
-		{ "Hottest front brake, C", "", 0, a.brakeMax, b.brakeMax },
+		{ "Hottest front brake, °C", "", 0, a.brakeMax, b.brakeMax },
 	})
 	tab(2, "Energy", {
 		{ "Spent by the motor, MJ", "", 2, a.energy.deployed / 1e6, b.energy.deployed / 1e6 },
@@ -209,6 +208,6 @@ local function figures(body, _)
 		{ "Fuel, kg", "", 3, a.fuelUsed, b.fuelUsed },
 	})
 end
-LapStats.figures = { title = "Lap figures", least = 820, flush = true, build = figures, keys = { "a", "b" } }
+LapStats.figures = { title = "Lap figures", least = 700, flush = true, build = figures, keys = { "a", "b" } }
 
 return LapStats

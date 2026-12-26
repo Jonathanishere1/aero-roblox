@@ -1,8 +1,9 @@
 #!/bin/zsh
-# Translates, formats and checks everything, then writes build/AERO.rbxl.
+# Formats and checks everything, then writes build/AERO.rbxl.
+# The engine and data files were translated from the web app in ../aero. That folder is gone, so they are edited here now.
 set -e
 cd "${0:A:h}/.."
-node tools/ts2luau.mjs | grep -v '^ok' || true
+[[ -d ../aero ]] && { node tools/ts2luau.mjs | grep -v '^ok' || true }
 .tools/stylua --column-width 160 src/shared/engine src/shared/data/{Types,Variants,Components,Params,Config,Teams,Describe,Parts,Sources,Circuits}.luau
 [[ -d src/client ]] && .tools/stylua --column-width 160 src/client src/server
 for f in src/**/*.luau; do .tools/luau-compile --null "$f" >/dev/null || { echo "does not compile: $f"; exit 1 }; done

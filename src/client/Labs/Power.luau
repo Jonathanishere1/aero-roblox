@@ -28,9 +28,7 @@ local SER, OTHER = Chart.SER, Chart.OTHER
 local RULES, TUNE, PU, PU_OF = Rules.RULES, Vehicle.TUNE, Components.PU, Components.PU_OF
 local STUD, CX = Assets.STUD, Rig.CX
 local signed = UI.signed
-local function fmt(v, d)
-	return string.format(`%.{d or 0}f`, v)
-end
+local fmt = UI.num
 local function thousands(v)
 	return (string.gsub(tostring(v), "^(%d+)(%d%d%d)$", "%1,%2"))
 end
@@ -360,7 +358,7 @@ local function unit(body, p)
 	UI.kv(s, {
 		{ "Peak thermal efficiency", `{fmt(P.eta * 100, 1)} %` },
 		{ "Best engine speed", `{thousands(P.nBest)} rpm` },
-		{ "Electrical efficiency, one way", `{fmt(P.ersEta * 100, 1)} %` },
+		{ "Hybrid efficiency, one way", `{fmt(P.ersEta * 100, 1)} %` },
 	})
 	UI.note(s, `Used by {table.concat(users, ", ")}.`)
 	UI.note(s, "Makers do not publish power or efficiency. The spread between units is an AERO assumption with no overall winner.")
@@ -409,7 +407,7 @@ local function diagram(parent, p)
 	local lines, values = {}, {}
 	-- drawn 352 wide; a narrower panel squeezes it sideways
 	local room = App.panels.right.frame.Size.X.Offset - 34
-	local K = math.clamp(room / 352, 0.7, 1)
+	local K = math.clamp(room / 352, 0.66, 1)
 	for _, q in PATHS do
 		local k, v = q[1], q[2]
 		local e = { bars = {}, dashes = {}, legs = {}, length = 0, off = 0 }
@@ -601,7 +599,7 @@ local function flow(body, p)
 		{ "Taken from the engine on straights", `{fmt(a.energy.superclip / 1e6, 2)} MJ` },
 		{ "Battery at the start", `{fmt(a.energy.soc0 / 1e6, 2)} MJ` },
 		{ "Battery at the end", `{fmt(a.energy.socEnd / 1e6, 2)} MJ` },
-		{ "Coolant", `{fmt(a.coolant)} C` },
+		{ "Coolant", `{fmt(a.coolant)} °C` },
 		{ "Power lost to heat", `{fmt((1 - a.derate) * 100, 1)} %` },
 	})
 	UI.note(s, `{M.gp} limits recovery to {M.recharge.quali} MJ a lap in qualifying and {M.recharge.race} MJ in the race.`)
@@ -843,14 +841,17 @@ local function lapEnergy(body, p)
 				lines = { { y = c.ers, color = SER[2], fill = true } },
 			},
 			{ name = "Battery", unit = "MJ", h = 1, dp = 2, min = 0, max = 4, lines = two("soc") },
-			{
-				name = "Lap time saved by energy here",
-				unit = "ms/MJ",
-				h = 0.9,
-				dp = 0,
-				min = 0,
-				lines = { { y = c.gain, color = SER[4] } },
-			},
+			-- a driven lap has no such value
+			if c.gain
+				then {
+					name = "Lap time saved by energy here",
+					unit = "ms/MJ",
+					h = 0.9,
+					dp = 0,
+					min = 0,
+					lines = { { y = c.gain, color = SER[4] } },
+				}
+				else nil,
 		},
 	})
 end
@@ -871,8 +872,11 @@ local function strategies(body, p)
 		W.airTemp,
 		W.trackTemp,
 		W.pressure,
+		W.humidity,
 		W.wetness,
+		W.evolution,
 		W.wind,
+		W.windDir,
 		S.compound,
 		S.fuel,
 		S.mode,
@@ -923,7 +927,7 @@ local function strategies(body, p)
 		L.waiting(body, if strat.failed then "The strategies could not be calculated." else `Running 15 energy strategies on this circuit, {#strat.rows} done`)
 		return
 	end
-	L.head(body, `Same car, {Circuits.CIRCUIT[S.circuit].gp}. Bias 0 spends energy evenly, 100 spends it only where it gains most.`)
+	L.head(body, "Bias 0 spends the energy evenly, bias 100 only where it gains the most time.")
 	local left = new("Frame", { Size = UDim2.new(0.46, -1, 1, -30), Position = px(0, 30), Parent = body })
 	local right = new("Frame", { Size = UDim2.new(0.54, 0, 1, -30), Position = UDim2.new(0.46, 0, 0, 30), Parent = body })
 	local s = {}
@@ -1085,7 +1089,7 @@ end
 local function thermal(body, p)
 	watch(p, function()
 		local a = S.a
-		return `{Config.configHash(Store.active())}|{S.cond.airTemp}|{S.cond.pressure}|{if a then fmt(a.vMean, 2) else ""}`
+		return `{Config.configHash(Store.active())}|{S.cond.airTemp}|{S.cond.pressure}|{S.cond.humidity}|{if a then fmt(a.time, 4) else ""}`
 	end)
 	local a, file = S.a, S.file
 	local mean = if a then a.vMean else 60
@@ -1100,7 +1104,7 @@ local function thermal(body, p)
 			traces = {
 				{
 					name = "Brake discs",
-					unit = "C",
+					unit = "°C",
 					dp = 0,
 					lines = { { y = a.ch.bF, color = SER[1] }, { y = a.ch.bR, color = SER[2] } },
 				},
@@ -1124,13 +1128,13 @@ local function thermal(body, p)
 		end
 		return d
 	end, function(d)
-		L.chart(cells[1], "Coolant, C", {
+		L.chart(cells[1], "Coolant, °C", {
 			x = { label = "Cooling opening, %", min = 0, max = 100 },
 			series = {
 				{ name = "Today", x = d.k, y = d.now, color = SER[1], width = 1.8 },
-				{ name = "12 C hotter", x = d.k, y = d.hot, color = SER[3], width = 1.8 },
+				{ name = "12 °C hotter", x = d.k, y = d.hot, color = SER[3], width = 1.8 },
 			},
-			lines = { { y = 118, text = "power falls above 118 C", color = C.amber } },
+			lines = { { y = 118, text = "power falls above 118 °C", color = C.amber } },
 		})
 		L.chart(cells[2], "Drag area in straight mode, m²", {
 			x = { label = "Cooling opening, %", min = 0, max = 100 },
@@ -1153,9 +1157,9 @@ App.add({
 	bottom = {
 		{ title = "Power and gearing", build = curves, flush = true },
 		{ title = "Energy over the lap", build = lapEnergy, flush = true },
-		{ title = "Strategies", least = 780, build = strategies, flush = true },
-		{ title = "Acceleration", least = 780, build = acceleration, flush = true },
-		{ title = "Thermal", least = 800, build = thermal, flush = true },
+		{ title = "Strategies", least = 720, build = strategies, flush = true },
+		{ title = "Acceleration", least = 720, build = acceleration, flush = true },
+		{ title = "Thermal", least = 720, build = thermal, flush = true },
 	},
 	enter = enter,
 	leave = function()
@@ -1166,10 +1170,5 @@ App.add({
 		leave()
 	end,
 	hud = hud,
-	key = function(k)
-		if k == Enum.KeyCode.Space and S.a then
-			Store.set({ playing = not S.playing })
-		end
-	end,
 })
 return {}

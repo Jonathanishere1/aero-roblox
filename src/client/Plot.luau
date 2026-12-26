@@ -137,6 +137,8 @@ function Plot.new(parent, o)
 			if o.say then
 				word.Text = o.say(i)
 			end
+		else
+			dot.Visible = false
 		end
 		m.finish()
 	end

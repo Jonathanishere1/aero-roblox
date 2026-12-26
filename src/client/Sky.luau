@@ -604,6 +604,9 @@ function Sky.show(T)
 			Stage.air.Density, Stage.air.Haze = 0.3 + 0.1 * wet, 2.6
 			Stage.air.Color, Stage.air.Decay = rgb(255, 246, 216), rgb(240, 230, 200)
 			clouds.Color = rgb(200, 206, 214)
+			-- a night race that starts before sunset was given the light and the open sky of the night
+			clouds.Cover, clouds.Density = 0.92, 0.9
+			Lighting.Brightness = 1.5
 			Lighting.EnvironmentDiffuseScale = 0.25
 			Lighting.Ambient, Lighting.OutdoorAmbient = rgb(118, 118, 116), rgb(150, 150, 146)
 			Lighting.ExposureCompensation = 0.45

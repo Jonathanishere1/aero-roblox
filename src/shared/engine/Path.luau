@@ -34,27 +34,24 @@ end
 local Path = {}
 Path.__index = Path
 function Path.new(f)
-	local self = setmetatable(
-		{
-			n = nil,
-			x = nil,
-			y = nil,
-			z = nil,
-			h = nil,
-			pitch = nil,
-			bank = nil,
-			cx = nil,
-			cy = nil,
-			cz = nil,
-			lx = nil,
-			lz = nil,
-			hw = nil,
-			off = nil,
-			k = nil,
-			length = nil,
-		},
-		Path
-	)
+	local self = setmetatable({
+		n = nil,
+		x = nil,
+		y = nil,
+		z = nil,
+		h = nil,
+		pitch = nil,
+		bank = nil,
+		cx = nil,
+		cy = nil,
+		cz = nil,
+		lx = nil,
+		lz = nil,
+		hw = nil,
+		off = nil,
+		k = nil,
+		length = nil,
+	}, Path)
 	self.f = f
 	local N = f.n
 	self.n = math.floor(f.length + 0.5)

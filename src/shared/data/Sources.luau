@@ -102,26 +102,23 @@ local SOURCES = JS.concat(
 		W("wiki-mac26", "Cadillac MAC-26"),
 		W("wiki-a526", "Alpine A526"),
 	},
-	JS.map(
-		{
-			{ "mercedes", "Mercedes", "https://www.mercedesamgf1.com/partners" },
-			{ "mclaren", "McLaren", "https://www.mclaren.com/racing/partners/" },
-			{ "redbull", "Red Bull Racing", "https://www.redbullracing.com/int-en/partners" },
-			{ "aston", "Aston Martin", "https://www.astonmartinf1.com/en-GB/partners" },
-			{ "alpine", "Alpine", "https://www.alpinef1.com/partners" },
-			{ "williams", "Williams", "https://www.williamsf1.com/partners" },
-			{ "haas", "Haas", "https://www.haasf1team.com/partners" },
-			{ "rb", "Racing Bulls", "https://www.visacashapprb.com/int-en/partners" },
-			{ "audi", "Audi", "https://www.audif1.com/partners" },
-			{ "cadillac", "Cadillac", "https://www.cadillacf1team.com/partners" },
-		},
-		function(_a1)
-			local id = _a1[1]
-			local n = _a1[2]
-			local u = _a1[3]
-			return S("team-" .. id, n .. " partners", n, u, "Partner names shown on the car. Typeset by AERO; no logos.")
-		end
-	)
+	JS.map({
+		{ "mercedes", "Mercedes", "https://www.mercedesamgf1.com/partners" },
+		{ "mclaren", "McLaren", "https://www.mclaren.com/racing/partners/" },
+		{ "redbull", "Red Bull Racing", "https://www.redbullracing.com/int-en/partners" },
+		{ "aston", "Aston Martin", "https://www.astonmartinf1.com/en-GB/partners" },
+		{ "alpine", "Alpine", "https://www.alpinef1.com/partners" },
+		{ "williams", "Williams", "https://www.williamsf1.com/partners" },
+		{ "haas", "Haas", "https://www.haasf1team.com/partners" },
+		{ "rb", "Racing Bulls", "https://www.visacashapprb.com/int-en/partners" },
+		{ "audi", "Audi", "https://www.audif1.com/partners" },
+		{ "cadillac", "Cadillac", "https://www.cadillacf1team.com/partners" },
+	}, function(_a1)
+		local id = _a1[1]
+		local n = _a1[2]
+		local u = _a1[3]
+		return S("team-" .. id, n .. " partners", n, u, "Partner names shown on the car. Typeset by AERO; no logos.")
+	end)
 )
 local SOURCE = JS.fromEntries(JS.map(SOURCES, function(s)
 	return { s.id, s }

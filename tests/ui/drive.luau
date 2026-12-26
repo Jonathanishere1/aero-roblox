@@ -1,9 +1,18 @@
 -- Drives a circuit in the stand-in with the scripted driver: out lap, one timed lap, saving, reset, pause and leaving.
--- Usage: lune run tests/ui/drive <circuit> [wetness, 0 to 1] [seconds after the start for the pictures]
+-- Usage: lune run tests/ui/drive <circuit> [wetness, 0 to 1] [seconds after the start for the pictures] [WxH]
 local process = require("@lune/process")
 local Fake = require("./fake")
-assert(not process.args[2] or tonumber(process.args[2]), "the wetness is a number from 0 to 1")
-local id, wet, shot = process.args[1] or "albert-park", tonumber(process.args[2]) or 0, tonumber(process.args[3]) or 14
+local args = {}
+for _, a in process.args do
+	local w, h = string.match(a, "^(%d+)x(%d+)$")
+	if w then
+		Fake.setViewport(tonumber(w), tonumber(h))
+	else
+		table.insert(args, a)
+	end
+end
+assert(not args[2] or tonumber(args[2]), "the wetness is a number from 0 to 1")
+local id, wet, shot = args[1] or "albert-park", tonumber(args[2]) or 0, tonumber(args[3]) or 14
 Fake.start({ cars = true })
 local disk = Fake.saves
 local ok, err = xpcall(function()
@@ -115,6 +124,18 @@ local ok, err = xpcall(function()
 	end
 	Fake.key("P")
 	print("phase after P:", Drive.phase)
+	assert(#Fake.find("Reset", "TextButton") == 0, "the buttons under the pause menu can still be pressed")
+	-- the menu shows the camera that is on, also when it changes while the menu is open
+	for _, q in { { "cockpit", "Cockpit" }, { "onboard", "Onboard" } } do
+		Drive.nextCam()
+		Fake.wait(0.2)
+		assert(Drive.opts.cam == q[1], `the camera is {Drive.opts.cam}`)
+		for _, name in { "Chase", "Cockpit", "Onboard", "Nose" } do
+			local b = Fake.find(name, "TextButton")[1]
+			assert((b.BackgroundTransparency == 0) == (name == q[2]), `the pause menu shows the wrong camera for {q[2]}`)
+		end
+	end
+	Drive.opts.cam = "chase"
 	Fake.html("build/ui/drive-pause.html")
 	Fake.key("P")
 	print("phase after P again:", Drive.phase)

@@ -139,7 +139,11 @@ modelText = function(c, r)
 			w,
 			rel(avg(g.chord), avg(f.chord), "a longer mainplane", "a shorter mainplane"),
 			rel(g.foot, f.foot, "a wider foot", "a narrower foot"),
-			(if g.strakes ~= f.strakes then JS.str((if JS.truthy(g.strakes) then g.strakes else "no")) .. " strakes" else nil)
+			(
+				if g.strakes ~= f.strakes
+					then JS.str((if JS.truthy(g.strakes) then g.strakes else "no")) .. (if g.strakes == 1 then " strake" else " strakes")
+					else nil
+			)
 		)
 	end
 	if c == "sidepods" then

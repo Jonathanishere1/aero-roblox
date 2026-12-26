@@ -1,6 +1,7 @@
 --!native
 -- Telemetry center: channels, corner analysis and time differences. Counterpart of aero/src/labs/telemetry.tsx.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Aero")
 local Lap = require(Shared.engine.Lap)
 local Client = script.Parent.Parent
@@ -38,10 +39,10 @@ local CH = {
 	rpm = { "Engine speed", "rpm", 0, 1 },
 	ax = { "Longitudinal acceleration", "g", 2, 1 },
 	ay = { "Lateral acceleration", "g", 2, 1 },
-	tFL = { "Tyre surface, front left", "C", 0, 1 },
-	tFR = { "Tyre surface, front right", "C", 0, 1 },
-	tRL = { "Tyre surface, rear left", "C", 0, 1 },
-	tRR = { "Tyre surface, rear right", "C", 0, 1 },
+	tFL = { "Tyre surface, front left", "°C", 0, 1 },
+	tFR = { "Tyre surface, front right", "°C", 0, 1 },
+	tRL = { "Tyre surface, rear left", "°C", 0, 1 },
+	tRR = { "Tyre surface, rear right", "°C", 0, 1 },
 	zFL = { "Tyre load, front left", "kN", 2, 0.001 },
 	zFR = { "Tyre load, front right", "kN", 2, 0.001 },
 	zRL = { "Tyre load, rear left", "kN", 2, 0.001 },
@@ -56,8 +57,8 @@ local CH = {
 	mode = { "Straight mode", "", 1, 1 },
 	hF = { "Front ride height", "mm", 1, 1 },
 	hR = { "Rear ride height", "mm", 1, 1 },
-	bF = { "Front brake", "C", 0, 1 },
-	bR = { "Rear brake", "C", 0, 1 },
+	bF = { "Front brake", "°C", 0, 1 },
+	bR = { "Rear brake", "°C", 0, 1 },
 	bal = { "Grip balance, front over rear", "", 2, 1 },
 	lim = { "Limiting factor", "", 0, 1 },
 	fuel = { "Fuel used", "kg", 3, 1 },
@@ -142,15 +143,23 @@ local function channels(body, p)
 	for i, q in SETS do
 		names[i] = { q[1], q[2] }
 	end
-	UI.seg(bar, names, set, function(v)
+	local function pickSet(v)
 		set = v
 		p.rebuild()
-	end)
+	end
+	if L.wide() < 480 then
+		UI.select(bar, names, set, pickSet, { width = 140 })
+	else
+		UI.seg(bar, names, set, pickSet)
+	end
 	UI.select(bar, channelOptions("Add a channel"), extra, function(v)
 		extra = v
 		p.rebuild()
 	end, { width = math.clamp(L.wide() - 416, 112, 176) })
-	UI.text(bar, if same then "" else `Dashed: {select(2, Store.lapNames())}`, { size = 14, color = C.ink3, wrap = false })
+	local dashed = if same then nil else `Dashed: {(select(2, Store.lapNames()))}`
+	if dashed and L.wide() >= 640 then
+		UI.rest(bar, dashed)
+	end
 	local function trace(cs, h)
 		if not a.ch[cs[1]] then
 			return nil
@@ -166,7 +175,7 @@ local function channels(body, p)
 			zero = ZERO[cs[1]],
 			lines = {},
 		}
-		if q[2] == "%" and cs[1] ~= "wear" then
+		if cs[1] == "throttle" or cs[1] == "brake" or cs[1] == "grip" then
 			t.min, t.max = 0, 104
 		end
 		for i, c in cs do
@@ -227,15 +236,16 @@ local function channels(body, p)
 	})
 	local foot = new("Frame", { Size = UDim2.new(1, -16, 0, 40), Position = UDim2.new(0, 8, 1, -43), Parent = body })
 	UI.list(foot, 12, true)
-	local t = new("Frame", { Size = px(390, 36), LayoutOrder = UI.order(foot), Parent = foot })
+	local t = new("Frame", { Size = px(L.span(190), 36), LayoutOrder = UI.order(foot), Parent = foot })
 	L.transport(t, p)
-	UI.text(
+	UI.rest(
 		foot,
-		if L.wide() < 640
-			then "Scroll to zoom"
+		if dashed and L.wide() < 640
+			then dashed
+			elseif UI.touch() then "Tap or drag to move the cursor."
+			elseif L.wide() < 640 then "Scroll to zoom"
 			elseif same then "Scroll to zoom, drag to pan. Choose a comparison car on the left."
-			else "Click to hold the cursor, scroll to zoom, drag to pan.",
-		{ size = 14, color = C.ink3, wrap = false }
+			else "Click to hold the cursor, scroll to zoom, drag to pan."
 	)
 end
 
@@ -262,9 +272,8 @@ local function point(body, p)
 	for i, c in ALL do
 		rows[i + 1] = { BRIEF[c] or CH[c][1], "" }
 	end
-	local cols = { { "Channel", 2.6, true }, { "Value", 2 } }
+	local cols = if same then { { "Channel", 2.6, true }, { "Value", 2 } } else { { "Channel", 2.5, true }, { "Value", 1.75 }, { "Change", 1.6 } }
 	if not same then
-		table.insert(cols, { "Change", 1.25 })
 		for i in rows do
 			rows[i][3] = ""
 		end
@@ -313,7 +322,7 @@ local function point(body, p)
 					put(k + 1, 3, if x == y then "" else LIMIT[y + 1])
 				end
 			else
-				put(k + 1, 2, string.format(`%.{q2[3]}f`, x) .. (if q2[2] ~= "" then ` {q2[2]}` else ""))
+				put(k + 1, 2, UI.num(x, q2[3]) .. (if q2[2] ~= "" then ` {q2[2]}` else ""))
 				if not same then
 					put(k + 1, 3, UI.signed(x - y, q2[3]))
 				end
@@ -457,7 +466,7 @@ local function corners(body, p)
 				{ "Apex speed", "vA", "vB", "km/h", 1, 1, "Apex" },
 				{ "Exit speed", "exitA", "exitB", "km/h", 0, 1, "Exit" },
 				{ "Downforce at apex", "loadA", "loadB", "kN", 2, 0.001, "Downforce" },
-				{ "Hotter front tyre", "tempA", "tempB", "C", 0, 1, "Front tyre" },
+				{ "Hotter front tyre", "tempA", "tempB", "°C", 0, 1, "Front tyre" },
 			}
 		do
 			local f = `%.{q[5]}f`
@@ -519,6 +528,19 @@ local function correlation(body, p)
 			d[i] /= q
 		end
 		V[k] = d
+	end
+	-- a driven lap has fewer channels than a simulated one
+	if not a.ch[cx] then
+		cx = "v"
+	end
+	if not a.ch[cy] then
+		cy = "ay"
+	end
+	local have = {}
+	for _, o in channelOptions() do
+		if a.ch[o[1]] then
+			table.insert(have, o)
+		end
 	end
 	local M = {}
 	for i = 1, N do
@@ -601,11 +623,11 @@ local function correlation(body, p)
 	-- one channel against another
 	local bar = new("Frame", { Size = UDim2.new(1, -16, 0, 38), Position = px(8, 2), Parent = right })
 	UI.list(bar, 8, true)
-	UI.select(bar, channelOptions(), cx, function(v)
+	UI.select(bar, have, cx, function(v)
 		cx = v
 		p.rebuild()
 	end, { width = 160 })
-	UI.select(bar, channelOptions(), cy, function(v)
+	UI.select(bar, have, cy, function(v)
 		cy = v
 		p.rebuild()
 	end, { width = 160 })
@@ -637,7 +659,7 @@ end
 
 App.add({
 	id = "telemetry",
-	label = "Telemetry center",
+	label = "Telemetry centre",
 	short = "Telemetry",
 	about = "Channels, corner analysis and time differences",
 	leftWidth = 292,
@@ -649,7 +671,7 @@ App.add({
 		GForce.tab,
 		Replay.tab,
 	},
-	left = { { title = "At the cursor", build = point, keys = { "a", "b", "file", "circuit", "mode", "yours" } } },
+	left = { { title = "At the cursor", build = point, keys = { "a", "b", "file", "circuit", "mode", "yours", "activeId", "compareId", "configs" } } },
 	right = { { title = "Circuit map", build = map, flush = true, keys = { "a", "b", "overlay", "delta" } } },
 	bottom = {
 		{ title = "Corner by corner", build = corners, flush = true, keys = { "a", "b", "corners" } },

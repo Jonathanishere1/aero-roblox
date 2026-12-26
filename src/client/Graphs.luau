@@ -42,8 +42,9 @@ PLOTS[1] = function(c)
 		return (v - v0) / (v1 - v0)
 	end
 	local function project(W, H)
-		local k = math.min(W * 0.105, H * 0.125)
 		local ca, sa, ce, se = math.cos(view.a), math.sin(view.a), math.cos(view.e), math.sin(view.e)
+		-- the words around the foot of it stay on the graph from every side
+		local k = math.min(W * 0.105, H * 0.125, (H * 0.46 - 9) / (5.65 * se + 2.7 * ce))
 		return function(x, y, z)
 			local u, v = x * ca - y * sa, x * sa + y * ca
 			return W / 2 + u * k, H * 0.54 + v * se * k - (z - 0.5) * 5.4 * ce * k
@@ -322,7 +323,7 @@ local DIMS = {
 	{ "Side force", "g", 1 },
 	{ "Downforce", "kN", 1 },
 	{ "Outer tyre", "kN", 1 },
-	{ "Front brake", "C", 0 },
+	{ "Front brake", "°C", 0 },
 	{ "Exit", "km/h", 0 },
 }
 PLOTS[4] = function(c, _, file)
@@ -775,15 +776,10 @@ local function build(body, p)
 	local c, b = a.ch, if S.b and S.b ~= a then S.b.ch else nil
 	local bar = new("Frame", { Size = UDim2.new(1, -16, 0, 42), Position = px(8, 3), Parent = body })
 	UI.list(bar, 12, true)
-	local t = new("Frame", { Size = px(390, 36), LayoutOrder = UI.order(bar), Parent = bar })
+	local t = new("Frame", { Size = px(L.span(230), 36), LayoutOrder = UI.order(bar), Parent = bar })
 	L.transport(t, p)
-	UI.text(
-		bar,
-		if b
-			then string.format("%s. Grey line: %s. Click any graph to move the car there.", Store.lapNames())
-			else `{(Store.lapNames())}. Click any graph to move the car there.`,
-		{ size = 14, color = C.ink3, wrap = false }
-	)
+	local first, second = Store.lapNames()
+	UI.rest(bar, `{first}. {if b then `Grey line: {second}. ` else ""}{UI.words("Click")} any graph to move the car there.`)
 	local room = UI.scroll(body, UDim2.new(1, 0, 1, -46), px(0, 46))
 	local layout = room:FindFirstChildOfClass("UIListLayout")
 	if layout then

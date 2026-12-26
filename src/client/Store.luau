@@ -72,7 +72,8 @@ local S = {
 	pedals = true,
 	pedalSpan = "live",
 	-- true when Roblox would not load or keep this player's data
-	savesOff = false,
+	savesOff = false, -- the cars will not be kept
+	lapsOff = false, -- nor the best laps of this circuit
 	best = {}, -- best laps by circuit and weather
 	flowVersion = 0, -- counts changes of the airflow on show
 }
@@ -207,7 +208,14 @@ end
 function Store.undoLast()
 	local l = table.remove(undo)
 	if l then
-		Store.set({ configs = replace(l.before), activeId = l.id })
+		-- a name given since then stays
+		local before = clone(l.before)
+		for _, c in S.configs do
+			if c.id == l.id then
+				before.name = c.name
+			end
+		end
+		Store.set({ configs = replace(before), activeId = l.id })
 		saveCars:Fire()
 	end
 end
@@ -230,6 +238,9 @@ function Store.newFrom(src, name)
 	end
 	local c = clone(src)
 	c.id, c.name, c.created, c.updated = Config.uid(), unique(name), os.time() * 1000, os.time() * 1000
+	if c.notes == Config.BASELINE_NOTE then
+		c.notes = "" -- a copy can be changed
+	end
 	local list = table.clone(S.configs)
 	table.insert(list, c)
 	Store.set({ configs = list, activeId = c.id })
@@ -242,7 +253,12 @@ function Store.rename(id, name)
 		return
 	end
 	local c = clone(Store.find(id))
-	c.name = unique(string.sub(name, 1, 60), id)
+	-- cut between two characters, because half of one could not be saved
+	if not utf8.len(name) then
+		return
+	end
+	local cut = utf8.offset(name, 61)
+	c.name = unique(if cut then string.sub(name, 1, cut - 1) else name, id)
 	Store.set({ configs = replace(c) })
 	saveCars:Fire()
 end
@@ -317,7 +333,22 @@ end
 Store.FUEL = { flying = 12, qualifying = 5, race = 60 }
 local seq, simKey = 0, ""
 function Store.lapKey()
-	return table.concat({ S.circuit, S.activeId, S.compound, S.fuel, S.mode, S.cond.wetness, S.cond.trackTemp, S.cond.airTemp }, "|")
+	local W = S.cond
+	return table.concat({
+		S.circuit,
+		S.activeId,
+		S.compound,
+		S.fuel,
+		S.mode,
+		W.wetness,
+		W.trackTemp,
+		W.airTemp,
+		W.pressure,
+		W.humidity,
+		W.evolution,
+		W.wind,
+		W.windDir,
+	}, "|")
 end
 function Store.lapOptions()
 	return {
@@ -335,12 +366,14 @@ function Store.runLap()
 	local opts = if yours then yours.opts else Store.lapOptions()
 	local ha, hb = Config.configHash(A), Config.configHash(B)
 	local key = table.concat({ if yours then yours.id else ha, hb, S.circuit, HttpService:JSONEncode(opts) }, "|")
-	if key == simKey and not S.simError then
-		return
-	end
 	seq += 1
 	local id = seq
-	Store.set({ busy = true })
+	if key == simKey then
+		-- this lap is already on show; one still being worked out for a change that was taken back is dropped
+		Store.set({ busy = false, simError = false })
+		return
+	end
+	Store.set({ busy = true, simError = false })
 	local t0 = os.clock()
 	local ok, err = pcall(function()
 		local file = Circuits.load(S.circuit)
@@ -403,6 +436,8 @@ function Store.setCircuit(id)
 		tyre = false,
 		lapNote = false,
 		cond = Circuits.defaultWeather(id, if ok then file.zMin else 0),
+		-- the new session is dry
+		compound = if S.compound == "wet" or S.compound == "intermediate" then "soft" else S.compound,
 		s = 0,
 		t = 0,
 		playing = false,
@@ -459,23 +494,39 @@ function Store.seekT(t)
 end
 
 --- Puts a driven lap in place of the simulated one, or takes it away again with false.
---- The car, circuit and weather go with it.
+--- The car, circuit and weather go with it. The comparison car comes back afterwards.
+local compared
 function Store.showLap(entry)
 	if entry then
 		local o = entry.opts
+		-- the car may have been removed since
+		local id = Store.find(entry.carId).id
+		if not S.yours then
+			compared = S.compareId
+		end
 		Store.set({
 			yours = false,
 			circuit = entry.circuit,
-			activeId = entry.carId,
-			compareId = entry.carId,
+			activeId = id,
+			compareId = id,
 			compound = o.compound,
 			cond = o.cond,
 			fuel = o.fuel,
 			mode = o.mode,
+			tyre = false,
+			lapNote = false,
 		})
 		entry.key = Store.lapKey()
+		entry.beside = id
 	end
+	local before = S.yours
 	Store.set({ yours = entry, s = 0, t = 0, playing = false })
+	if not entry and before and compared then
+		if S.compareId == before.beside then
+			Store.set({ compareId = Store.find(compared).id })
+		end
+		compared = nil
+	end
 end
 function Store.start()
 	-- a driven lap belongs to the circuit, car and weather it was driven in

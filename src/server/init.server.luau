@@ -102,9 +102,21 @@ load.OnServerInvoke = function(player, name)
 	if held then
 		return true, held
 	end
-	return pcall(function()
-		return (store:GetAsync(keyOf(player, name)))
-	end)
+	-- a busy moment at Roblox must not cost the player their saved cars for the whole visit
+	for attempt = 1, 3 do
+		local done, value = pcall(function()
+			return (store:GetAsync(keyOf(player, name)))
+		end)
+		if done then
+			return true, value
+		end
+		if attempt == 3 or string.find(tostring(value), "Studio") or not player.Parent then
+			warn("AERO could not read", name, value)
+			break
+		end
+		task.wait(attempt)
+	end
+	return false
 end
 load.Parent = ReplicatedStorage
 local save = Instance.new("RemoteEvent")

@@ -274,6 +274,13 @@ function methods.FindFirstChildWhichIsA(self, n)
 	end
 	return nil
 end
+function methods.FindFirstAncestorOfClass(self, c)
+	local at = store[self].parent
+	while at and store[at].class ~= c do
+		at = store[at].parent
+	end
+	return at
+end
 function methods.FindFirstAncestorWhichIsA(self, c)
 	local at = store[self].parent
 	while at do
@@ -826,6 +833,11 @@ store[service("UserInputService")].p.MouseEnabled = true
 store[service("UserInputService")].p.TouchEnabled = false
 store[service("UserInputService")].p.KeyboardEnabled = true
 store[service("UserInputService")].p.GamepadEnabled = false
+--- A phone: fingers, no mouse and no keys. Call it before start.
+function Fake.touch()
+	local p = store[service("UserInputService")].p
+	p.MouseEnabled, p.TouchEnabled, p.KeyboardEnabled = false, true, false
+end
 special.TweenService = {
 	Create = function(_, o, _, props)
 		return {
@@ -902,8 +914,11 @@ special.Terrain = {
 		p.Parent = store[world].p.Terrain
 	end,
 	Clear = function()
+		-- only what was filled in; the clouds are kept, as in Roblox
 		for _, c in table.clone(store[store[world].p.Terrain].children) do
-			c:Destroy()
+			if store[c].class == "Part" then
+				c:Destroy()
+			end
 		end
 	end,
 }
@@ -1325,6 +1340,58 @@ function Fake.find(text, class)
 		end
 	end
 	walk(Fake.playerGui)
+	return out
+end
+--- Words and buttons that stick out sideways from the panel that cuts them off, or from the screen.
+function Fake.outside()
+	Fake.layout()
+	local out = {}
+	local function walk(o, x0, x1, y0, y1)
+		for _, c in store[o].children do
+			local d = store[c]
+			if d.class == "ScreenGui" then
+				walk(c, x0, x1, y0, y1)
+			elseif isGui(c) and c.Visible and d.p.AbsoluteSize then
+				local top, low = d.p.AbsolutePosition.Y, d.p.AbsolutePosition.Y + d.p.AbsoluteSize.Y
+				local a, b = d.p.AbsolutePosition.X, d.p.AbsolutePosition.X + d.p.AbsoluteSize.X
+				local text = d.p.Text
+				if text and text ~= "" and d.class ~= "TextBox" then
+					-- where the words themselves are; a cut or wrapped text stays inside its box
+					local w = textWidth(plain(c), em(c.FontFace, c.TextSize), c.FontFace)
+					if (c.TextWrapped or c.TextTruncate == roblox.Enum.TextTruncate.AtEnd) and w > b - a then
+						w = b - a
+					end
+					local at = if c.TextXAlignment == roblox.Enum.TextXAlignment.Left then a elseif c.TextXAlignment == roblox.Enum.TextXAlignment.Right then b - w else (a + b - w) / 2
+					a, b = at, at + w
+				end
+				if text and text ~= "" and d.p.AbsoluteSize.X > 0 and (d.p.TextTransparency or 0) < 1 and (a < x0 - 2 or b > x1 + 2) and b > x0 and a < x1 then
+					table.insert(out, string.format("%q %d..%d in %d..%d", text, a, b, x0, x1))
+				end
+				-- cut through its middle by a frame that does not scroll
+				if text and text ~= "" and d.p.AbsoluteSize.X > 1 and low - top < c.TextSize * 0.6 and b > x0 and a < x1 then
+					table.insert(out, string.format("%q has no height", text))
+				end
+				if text and text ~= "" and low > top and math.abs((top + low) / 2 - math.clamp((top + low) / 2, y0, y1)) > 1 and low > y0 and top < y1 and (d.p.TextTransparency or 0) < 1 then
+					table.insert(out, string.format("%q is cut at the top or bottom, %d..%d in %d..%d", text, top, low, y0, y1))
+				end
+				local l, r, t, q = x0, x1, y0, y1
+				if d.class == "ScrollingFrame" and c.ScrollingDirection == roblox.Enum.ScrollingDirection.X then
+					t, q = math.max(t, top), math.min(q, low)
+				elseif d.class == "ScrollingFrame" then
+					t, q = -1e9, 1e9
+				elseif c.ClipsDescendants then
+					t, q = math.max(t, top), math.min(q, low)
+				end
+				if d.class == "ScrollingFrame" and c.ScrollingEnabled ~= false and c.CanvasSize.X.Scale * d.p.AbsoluteSize.X + c.CanvasSize.X.Offset > d.p.AbsoluteSize.X + 1 then
+					l, r = -1e9, 1e9 -- can be moved sideways
+				elseif c.ClipsDescendants or d.class == "ScrollingFrame" then
+					l, r = math.max(l, a), math.min(r, b)
+				end
+				walk(c, l, r, t, q)
+			end
+		end
+	end
+	walk(Fake.playerGui, 0, Fake.viewport.X / Fake.k, 0, Fake.viewport.Y / Fake.k) -- positions are kept in the units of the interface
 	return out
 end
 --- Presses a button by its text.

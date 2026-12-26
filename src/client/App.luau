@@ -27,7 +27,15 @@ App.shell = shell
 local function panel(frame, tabs, main, tall)
 	local bar = new("Frame", { BackgroundColor3 = if main then C.pit else C.panel, Size = UDim2.new(1, 0, 0, 29), Parent = frame })
 	new("Frame", { BackgroundColor3 = C.line, Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), Parent = bar })
-	local strip = new("Frame", { Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = bar })
+	local slide = new("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		CanvasSize = UDim2.new(),
+		ScrollBarThickness = 0,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollingEnabled = false,
+		Parent = bar,
+	})
+	local strip = new("Frame", { Size = UDim2.new(1, 0, 0, 29), Parent = slide })
 	UI.list(strip, 0, true)
 	UI.pad(strip, 3, 0, 0, 0)
 	local holder = new("Frame", { Size = UDim2.new(1, 0, 1, -29), Position = px(0, 29), ClipsDescendants = true, Parent = frame })
@@ -154,12 +162,15 @@ local function panel(frame, tabs, main, tall)
 			self.held = true
 		end
 	end)
-	UserInputService.InputEnded:Connect(function(input)
+	local released = UserInputService.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			task.defer(function()
 				self.held = false
 			end)
 		end
+	end)
+	frame.Destroying:Connect(function()
+		released:Disconnect()
 	end)
 	function self.pick(i)
 		self.tab = i
@@ -242,6 +253,11 @@ local function panel(frame, tabs, main, tall)
 			local q = b:FindFirstChildOfClass("UIPadding")
 			q.PaddingLeft, q.PaddingRight = UDim.new(0, gap), UDim.new(0, gap)
 		end
+		-- on the smallest phones even that is too long, and the names can be moved sideways
+		local total = long * size / 14.5 + #tabs * gap * 2
+		slide.ScrollingEnabled = total > room + 2
+		strip.Size = if total > room + 2 then px(math.ceil(total) + 14, 29) else UDim2.new(1, 0, 0, 29)
+		slide.CanvasSize = if total > room + 2 then px(math.ceil(total) + 14, 0) else UDim2.new()
 	end
 	bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 	fit()
@@ -274,8 +290,8 @@ local function place()
 	local W, H = UI.size.X, UI.size.Y
 	local narrow = W < 1180
 	local showing = S.panels
-	local L = if open.left and showing then math.min(current.leftWidth or 214, W * 0.2) else 0
-	local R = if open.right and showing then math.min(current.rightWidth or 330, W * (if narrow then 0.26 else 0.235)) else 0
+	local L = if open.left and showing then math.min(current.leftWidth or 214, math.max(W * 0.2, 196)) else 0
+	local R = if open.right and showing then math.min(current.rightWidth or 330, math.max(W * (if narrow then 0.26 else 0.235), 270)) else 0
 	local B = if open.bottom and showing then math.min(current.bottomHeight or 158, (H - bar - FOOT) * 0.35) else 0 -- the 3D view keeps most of the height
 	local function put(p, x, y, w, h)
 		if p then
@@ -296,6 +312,9 @@ local function place()
 		open.main.show(true)
 	end
 	Stage.setView(L * k, T * k, (W - R) * k, (H - FOOT - B) * k)
+	if shell.Visible and App.ready then
+		UI.edges(L > 0 or open.main ~= nil, R > 0 or open.main ~= nil, true)
+	end
 	if current.resized then
 		task.defer(current.resized)
 	end
@@ -354,9 +373,14 @@ end
 
 --- Closes the open lab, for example while driving.
 function App.close()
+	UI.closePopup()
 	if current then
 		if current.leave then
-			current.leave()
+			-- a fault in one lab must not keep the player from the others
+			local ok, err = xpcall(current.leave, debug.traceback)
+			if not ok then
+				warn("AERO lab", current.id, "leaving:", err)
+			end
 		end
 		for _, p in open do
 			p.destroy()
@@ -370,10 +394,14 @@ function App.close()
 		Store.set({ hover = false })
 	end
 end
-local loading = false
+local loading, wanted = false, nil
 --- Opens a lab by name.
 function App.open(id)
-	if loading or (current and current.id == id) then
+	if loading then
+		wanted = id -- chosen while another lab was still being set up
+		return
+	end
+	if current and current.id == id then
 		return
 	end
 	loading = true
@@ -404,6 +432,25 @@ function App.open(id)
 	end
 	loading = false
 	Store.set({ lab = id })
+	App.mark()
+	local nextOne = wanted
+	wanted = nil
+	if nextOne and nextOne ~= id then
+		App.open(nextOne)
+	end
+end
+--- Starts driving once the lab that is being set up is complete.
+local leaving = false
+function App.drive()
+	if leaving or not App.startDrive then
+		return
+	end
+	leaving = true
+	while loading do
+		task.wait()
+	end
+	leaving = false
+	App.startDrive()
 end
 function App.refresh(side)
 	if open[side] then
@@ -508,13 +555,9 @@ local function drawTop()
 	undoButton = UI.button(r, "Undo", function()
 		Store.undoLast()
 	end, { small = true, quiet = true })
-	circuitSelect = UI.select(r, App.circuitOptions, S.circuit, Store.setCircuit, { width = if wide then 140 else 120, listWidth = 270 })
+	circuitSelect = UI.select(r, App.circuitOptions, S.circuit, Store.setCircuit, { width = if wide then 140 else 120, listWidth = 286 })
 	UI.tip(circuitSelect.gui, "The circuit used for lap times and driving")
-	UI.button(r, "Drive", function()
-		if App.startDrive then
-			App.startDrive()
-		end
-	end, { small = true, go = true })
+	UI.button(r, "Drive", App.drive, { small = true, go = true })
 	local pb
 	pb = UI.button(r, if S.panels then "Hide panels" else "Panels", function()
 		Store.set({ panels = not S.panels })
@@ -591,7 +634,7 @@ do
 		versus.Visible = versus.Text ~= ""
 		state.Text = if S.busy then "Calculating the lap" else ""
 	end
-	Store.on({ "a", "b", "busy", "simError", "cond", "circuit", "mode", "compareId" }, paint)
+	Store.on({ "a", "b", "busy", "simError", "cond", "circuit", "mode", "compareId", "configs", "yours" }, paint)
 	paint()
 	local r = new("Frame", { Size = UDim2.new(1, -12, 1, 0), Parent = foot })
 	UI.list(r, 14, true, Enum.HorizontalAlignment.Right)
@@ -750,22 +793,39 @@ function App.help()
 		{ "Choose a part", "click" },
 		{ "Take the car apart", "E" },
 		{ "Previous or next part", "left and right arrow" },
+		{ "Clear the chosen part", "Backspace" },
+		{ "X-ray", "X" },
+		{ "Side by side with the comparison car", "K" },
 		{ "Labs", "1 to 8" },
-		{ "Play the lap", "Space" },
+		{ "Play or pause a lap, a test or the air", "Space" },
 		{ "Hide the panels", "H" },
 	})
 	block("Driving", {
-		{ "Steer", "A and D, or arrow keys, or left stick" },
-		{ "Throttle and brake", "W and S, or up and down, or triggers" },
+		{ "Steer", "A and D, or left and right arrow, or left stick" },
+		{ "Throttle and brake", "W and S, or up and down arrow, or triggers" },
 		{ "Boost", "Shift, or A on a controller" },
-		{ "Gears", "Q and E, or LB and RB" },
+		{ "Gears, when they are not automatic", "Q and E, or bumpers" },
 		{ "Camera", "C, or Y" },
 		{ "Look back", "B, or X" },
-		{ "Back on the road", "R, or Back" },
+		{ "Back on the road", "R, or D-pad down" },
 		{ "Sound", "M" },
-		{ "Pause", "P, or Start" },
+		{ "Pause", "P, or D-pad up" },
 	})
 end
+-- the published limits in Rules, in words
+local LIMITS = {
+	{ "Fuel energy flow", "fuelMJh", 1, "MJ/h" },
+	{ "Full fuel flow from", "fuelRev", 1, "rpm" },
+	{ "Engine speed limit", "revLimit", 1, "rpm" },
+	{ "MGU-K power", "ersPower", 1e-3, "kW" },
+	{ "MGU-K torque at the crankshaft", "ersTorque", 1, "Nm" },
+	{ "Battery working range", "esWindow", 1e-6, "MJ" },
+	{ "Least mass of the car, without fuel", "minMass", 1, "kg" },
+	{ "Least share of the mass on the front wheels", "tyreFrontMin", 100, "%" },
+	{ "Least share of the mass on the rear wheels", "rearMin", 100, "%" },
+	{ "Forward gears", "gears", 1, "" },
+	{ "Time for the wings to open or close", "actuation", 1, "s" },
+}
 
 local function validation(parent)
 	local s = UI.section(parent, "Check against 2026 pole times")
@@ -846,18 +906,14 @@ function App.sources()
 			end
 		elseif tab == "model" then
 			local rows = {}
-			for k, v in Rules do
-				if type(v) == "number" then
-					table.insert(rows, { string.lower((string.gsub(k, "(%u)", " %1"))), tostring(v) })
-				end
+			for i, q in LIMITS do
+				rows[i] = { q[1], `{math.round(Rules[q[2]] * q[3] * 100) / 100}{if q[4] ~= "" then ` {q[4]}` else ""}` }
 			end
-			table.sort(rows, function(a, b)
-				return a[1] < b[1]
-			end)
 			UI.kv(UI.section(area, "Published limits", { prov = "verified" }), rows)
 			rows = {}
 			for k, v in Aero.AERO_SIGMA do
-				table.insert(rows, { string.gsub(k, "_", " "), string.format("±%.0f %%", v * 100) })
+				local name = string.gsub(k, "_", " ")
+				table.insert(rows, { string.upper(string.sub(name, 1, 1)) .. string.sub(name, 2), string.format("±%.0f %%", v * 100) })
 			end
 			table.sort(rows, function(a, b)
 				return a[1] < b[1]
@@ -878,9 +934,10 @@ function App.sources()
 end
 
 -- ---- keys -------------------------------------------------------------------------------------------------------------------
+local PLAYS = { circuit = true, telemetry = true, power = true } -- the labs that show the lap
 local NUMBER = { One = 1, Two = 2, Three = 3, Four = 4, Five = 5, Six = 6, Seven = 7, Eight = 8 }
 UserInputService.InputBegan:Connect(function(input, taken)
-	if taken or not shell.Visible or UserInputService:GetFocusedTextBox() then
+	if taken or not App.ready or UI.busy() or not shell.Visible or UserInputService:GetFocusedTextBox() then
 		return
 	end
 	local k = input.KeyCode
@@ -889,10 +946,10 @@ UserInputService.InputBegan:Connect(function(input, taken)
 	elseif k == Enum.KeyCode.H then
 		Store.set({ panels = not S.panels })
 		drawTop()
-	elseif k == Enum.KeyCode.Space and S.a then
+	elseif current and current.key and current.key(k) then
+		return -- the lab has a use of its own for this key
+	elseif k == Enum.KeyCode.Space and S.a and PLAYS[S.lab] then
 		Store.set({ playing = not S.playing })
-	elseif current and current.key then
-		current.key(k)
 	end
 end)
 
@@ -915,6 +972,11 @@ function App.start(id)
 end
 function App.hide(hidden)
 	shell.Visible = not hidden
+	if hidden then
+		UI.edges(false, false, false) -- the drive fills the whole screen
+	else
+		place()
+	end
 end
 
 return App

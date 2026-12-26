@@ -1,10 +1,10 @@
 # Handoff
 
-Last updated 25 December 2026.
+Last updated 26 December 2026.
 
 ## State
 
-All eight labs, driving, saving and all 25 circuits are written, and `build/AERO.rbxl` is built. There is no git repository.
+All eight labs, driving, saving and all 25 circuits are written, and `build/AERO.rbxl` is built. The code is on GitHub (Jonathanishere1/aero-roblox, public).
 
 ### The realism pass (finished 24 December)
 
@@ -188,3 +188,39 @@ The owner deleted `../aero` on purpose. This folder is now the only copy of AERO
 
 - Still works: the game, and packing `src` into a place with `.tools/rojo build` (tried 25 December). `tools/ts2luau.mjs` fails, so edit the Luau in `src/shared/engine` by hand; it is the source now.
 - Does not work until changed: `tools/data.mjs`, `flow.mjs`, `textures.mjs`, `models.mjs`, `inspect.mjs`, `tools/cars/build.sh`, `tools/cars/optimize.mjs`, `tests/cases.mjs` and the drawn test screens (`tests/ui/scene.html`). They took their libraries, Python or source from `../aero`. New car paint or shapes need these first.
+
+## Bug hunt (2026-12-26)
+
+Friends could not open the game. The cause is not in the code: Roblox reports the game as private and "unrated" (`ContextualPlayabilityUnrated`). Two things on the Creator Dashboard unblock it, both the owner's: the maturity and compliance questionnaire, and the access setting.
+
+The whole client and server were then read for faults, small ones included, and reviewed a second time. The worst ones found:
+
+- Saved cars never came back on the next visit and were then overwritten (`Config.luau` called a list function on a name). The version published on 25 December had this.
+- The wind tunnel could stop every other lab from opening after a part was changed with the bodywork coloured.
+- "Air slices" did not open on the smallest phones.
+- A failed or slow load of saved data could be overwritten. Now nothing is written over a record that was not read.
+- The rest: many smaller faults, such as wrong or stale texts, keys, cameras, rounding faults, leftovers between labs, and controls or captions that ran off small screens.
+
+Second pass the same day, after the owner said a small fault was still there. Every tab, dialog, list and driving screen was drawn at the owner's own window size (1440x773, from the Roblox log) and looked at. Found and fixed:
+
+- The garage's tour card was taller than the picture on a laptop, so "Previous" and "Next" could not be reached. It now scrolls and its buttons stay at the bottom.
+- A copy of the reference car said "Reference car for every comparison. Read-only." although it can be changed. Saved copies are corrected when they load.
+- Names cut a letter short: "Red Bull Racing" when fitting a part, Suzuka in both circuit lists, Barcelona-Catalunya.
+- About a dozen tabs had to be scrolled sideways at that size. Charts had numbers on top of each other, and temperatures said "C" instead of "°C".
+- The same corner of the same lap had one speed in the circuit lab and another in Telemetry (164 and 159 km/h in turn 2 of Albert Park). Both now search the same stretch of road.
+- With another team's part fitted, the garage list cut "Front wing mainplane". It now shows the team's three letters.
+- The Pause, Camera and Reset buttons could still be pressed behind the pause menu, and the menu then showed the wrong camera.
+- In the cockpit the speed panel covered half of the steering wheel's own display. It is hidden there now, except on phones.
+- Long numbers have a comma (12,053 rpm) and negative ones a true minus sign, through `UI.num`.
+- `UI.edges` covers the strips beside a phone's notch.
+
+Played in Studio on 26 December (view about 990x550): all eight labs, the tour, a new McLaren beside the Ferrari, the replay, the drive menu, start lights, all four cameras, pause and leave. No script errors. Throttle taps move the car.
+
+**Published privately** on 26 December at 10:28 over the 25 December version (same place, 133815615409156). Studio reported success; the live copy has not been opened in the Roblox player since.
+
+**Not yet done:** a full lap driven by hand, sound, and saving in the live game are still untested.
+
+- `tests/ui/dialogs [WxH] [touch]` opens the dialogs, lists, tour, quiz and drive menu. `tests/ui/tabs WxH draw` and `tests/ui/dialogs` write each screen to `build/ui/*.html` to look at. `tests/ui/drive` also takes a window size.
+- `tests/all.sh` runs every check, four at a time, in about three minutes. New: `tests/ui/fixes` (these faults), `tests/ui/saved` (cars from an earlier visit), `tests/ui/tabs WxH [touch] [compare]` (opens all 56 tabs and fails on a warning or on words that run off their panel).
+- `zsh tools/build.sh` works without `../aero` again.
+- For new rows of controls: `UI.rest` gives a remark the room that is left, `L.span` sizes the player, `UI.middle` keeps a message in sight, `UI.words` says "tap" on a phone.

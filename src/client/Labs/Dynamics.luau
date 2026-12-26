@@ -26,9 +26,7 @@ local SCENARIOS, COMPOUNDS = Dyn.SCENARIOS, Vehicle.COMPOUNDS
 local STUD, CX = Assets.STUD, Rig.CX
 local WB, H_CG = 3.4, 0.272
 local signed = UI.signed
-local function fmt(v, d)
-	return string.format(`%.{d or 0}f`, v)
-end
+local fmt = UI.num
 
 -- ---- the manoeuvre ----------------------------------------------------------------------------------------------------------
 local ORDER = { "skidpad", "step", "brake", "accelerate", "stability", "kerb" }
@@ -57,17 +55,21 @@ local function solve()
 		W.airTemp,
 		W.trackTemp,
 		W.pressure,
+		W.humidity,
 		W.wetness,
 		W.evolution,
 		W.wind,
+		W.windDir,
 		S.compound,
 		S.fuel,
 	}, "|")
-	if key == lastKey then
-		return
-	end
 	token += 1
 	local mine = token
+	if key == lastKey then
+		-- this result is already on show; one still being worked out for a change that was taken back is dropped
+		Store.set({ dynError = false })
+		return
+	end
 	task.spawn(function()
 		task.wait(0.09)
 		-- the solver keeps working memory, so one at a time
@@ -965,7 +967,7 @@ local function tyres(body, p)
 	local room = UI.scroll(body, UDim2.new(1, 0, 1, -30), px(0, 30))
 	room.ScrollingDirection = Enum.ScrollingDirection.X
 	room.AutomaticCanvasSize = Enum.AutomaticSize.None
-	local wide = math.max(Stage.free() / UI.scale, 5 * 205)
+	local wide = math.max(Stage.free() / UI.scale, 5 * 158)
 	room.CanvasSize = px(wide, 0)
 	local inner = new("Frame", { Parent = room })
 	local function fit()
@@ -1005,7 +1007,7 @@ local function tyres(body, p)
 		marks = if math.abs(f - r) < 14 then { { x = (f + r) / 2, text = "now", read = true } } else { { x = f, text = "front" }, { x = r, text = "rear" } }
 	end
 	L.chart(cells[1], "Grip, % of best soft tyre", {
-		x = { label = "Surface temperature, C", min = 20, max = 170 },
+		x = { label = "Surface temperature, °C", min = 20, max = 170 },
 		y = { min = 74 },
 		series = all(20, 170, 60, Handling.tempGrip),
 		lines = marks,
@@ -1067,7 +1069,7 @@ App.add({
 		{ title = "Time history", build = history, flush = true },
 		{ title = "Friction circle", least = 760, build = friction, flush = true },
 		{ title = "Limits against speed", least = 700, build = limits, flush = true },
-		{ title = "Tyre model", least = 800, build = tyres, flush = true },
+		{ title = "Tyre model", least = 740, build = tyres, flush = true },
 	},
 	enter = function()
 		if not root then
@@ -1093,6 +1095,7 @@ App.add({
 		if k == Enum.KeyCode.Space and S.dynA then
 			Store.set({ dynPlaying = not S.dynPlaying })
 		end
+		return k == Enum.KeyCode.Space
 	end,
 })
 return {}

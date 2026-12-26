@@ -7,9 +7,13 @@ local UI = require(Client.UI)
 local C, new, px = UI.C, UI.new, UI.px
 
 local Surface = {}
+--- The ends of the scales, without idle decimals.
+local function short(v)
+	return (string.gsub(string.format("%.3g", v), "^%-", "\u{2212}"))
+end
 local function words(v)
 	local a = math.abs(v)
-	return string.format(if a >= 100 then "%.0f" elseif a >= 10 then "%.1f" else "%.2f", v)
+	return UI.num(v, if a >= 100 then 0 elseif a >= 10 then 1 else 2)
 end
 local turned = { az = -0.75, el = 0.5 } -- kept while the tab is open
 
@@ -126,10 +130,27 @@ function Surface.new(parent, d)
 			end
 		end
 		local fx, fy = if sa > 0 then -0.1 else 1.1, if ca > 0 then -0.1 else 1.1
-		for i = 0, 4, 4 do
-			local a, b = P(i / 4, fy, 0), P(fx, i / 4, 0)
-			g:text(words(d.x[1] + (d.x[nx] - d.x[1]) * i / 4), a[1], a[2] + 4, "center", C.ink2, 12)
-			g:text(words(d.y[1] + (d.y[ny] - d.y[1]) * i / 4), b[1], b[2] + 4, "center", C.ink2, 12)
+		local ends = {}
+		for i = 0, 1 do
+			local a, b = P(i, fy, 0), P(fx, i, 0)
+			local a2, b2 = P(1 - i, fy, 0), P(fx, 1 - i, 0)
+			table.insert(ends, { short(d.x[1] + (d.x[nx] - d.x[1]) * i), a[1], a[2] + 4, a2[1] })
+			table.insert(ends, { short(d.y[1] + (d.y[ny] - d.y[1]) * i), b[1], b[2] + 4, b2[1] })
+		end
+		for i, q in ends do
+			for j = i + 1, #ends do
+				local r = ends[j]
+				local gap = 38 - math.abs(q[2] - r[2])
+				if gap > 0 and math.abs(q[3] - r[3]) < 15 then
+					-- both axes end at the near corner: each number moves along its own axis
+					local way = if q[4] < r[4] then -1 else 1
+					q[2] += way * gap / 2
+					r[2] -= way * gap / 2
+				end
+			end
+		end
+		for _, q in ends do
+			g:text(q[1], q[2], q[3], "center", C.ink2, 12)
 		end
 		local a, b = P(0.5, fy, 0), P(fx, 0.5, 0)
 		g:text(d.xName, a[1], a[2] + 5, "center", C.ink3, 13)
@@ -178,7 +199,7 @@ function Surface.new(parent, d)
 	local last, waiting
 	UI.drag(area, function(p)
 		if last then
-			turned.az -= (p.X - last.X) / UI.scale * 0.01
+			turned.az += (p.X - last.X) / UI.scale * 0.01
 			turned.el = math.clamp(turned.el + (p.Y - last.Y) / UI.scale * 0.008, 0.08, 1.45)
 			if not waiting then
 				waiting = true

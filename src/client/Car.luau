@@ -204,6 +204,7 @@ function Car:clear(slot)
 		it.part:Destroy()
 		if it.plain then
 			it.plain:Destroy()
+			it.plain = nil -- the wind tunnel would try to bring it back
 		end
 	end
 	self.slots[slot] = nil

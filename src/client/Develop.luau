@@ -645,6 +645,7 @@ function Develop.diagnose()
 				label = d.label,
 				note = `{show(d, car.setup[d.key])} to {show(d, v)}`,
 				setup = { [d.key] = v },
+				same = v == car.setup[d.key], -- the setting is at its limit already
 			})
 			table.insert(cars, { parts = car.parts, setup = setup })
 		end

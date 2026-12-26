@@ -107,11 +107,12 @@ function Track:gantry()
 	end
 	self.lights = {}
 	for k = 0, 4 do
-		box(0.22, 0.95, 0.46, 0.12, over - 0.35, (k - 2) * 0.75, dark)
+		-- the first lamp is on the driver's left
+		box(0.22, 0.95, 0.46, 0.12, over - 0.35, (2 - k) * 0.75, dark)
 		self.lights[k + 1] = Stage.block(
 			self.model,
 			Vector3.new(0.06, 0.28, 0.28),
-			root * CFrame.new(0.25, over - 0.55, (k - 2) * 0.75),
+			root * CFrame.new(0.25, over - 0.55, (2 - k) * 0.75),
 			Color3.fromHex("#300406"),
 			{ shape = Enum.PartType.Cylinder, shadow = false }
 		)
@@ -383,12 +384,15 @@ function Track:guide(s, fn)
 end
 
 -- ---- putting it together ----------------------------------------------------------------------------------------------------
---- Builds a circuit. wet: 0 to 1. progress: function(share done).
+--- Builds a circuit. wet: 0 to 1. progress: function(share done, the circuit so far); an error in it stops the work.
 function Track.new(file, wet, progress)
 	local self = setmetatable({ file = file, wet = wet or 0, solid = {}, pending = 0 }, Track)
 	local model = Instance.new("Folder")
 	model.Name = "Circuit"
 	self.model = model
+	if progress then
+		progress(0, self)
+	end
 	self.path = PathM.Path.new(file)
 	breathe()
 	self.look = PathM.lookOf(file.id)
@@ -428,7 +432,7 @@ function Track.new(file, wet, progress)
 		f(self, EMath.rng(seed + i))
 		Base.settle(self)
 		if progress then
-			progress(i / #steps)
+			progress(i / #steps, self)
 		end
 		breathe()
 	end
@@ -439,15 +443,26 @@ end
 function Track:mood()
 	return if self.look.night then "night" elseif self.wet > 0.1 then "wet" else "day"
 end
+--- Fills the lakes and the sea, or drains them. They are Roblox's own water, which does not leave with the model of the circuit
+--- and would stand in the garage and on the next circuit.
+function Track:flood(on)
+	if not self.pools or self.water == on then
+		return
+	end
+	self.water = on
+	if on then
+		Land.fill(self)
+	else
+		workspace.Terrain:Clear()
+	end
+end
 function Track:destroy()
 	self.gone = true
 	if self.detail then
 		self.detail:Disconnect()
 	end
 	self.model:Destroy()
-	if self.water then
-		workspace.Terrain:Clear()
-	end
+	self:flood(false)
 	if self.labels then
 		self.labels:Destroy()
 	end

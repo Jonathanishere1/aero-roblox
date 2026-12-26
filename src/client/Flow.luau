@@ -268,7 +268,7 @@ local function air(m, u, v, w, p, extra)
 		local h = math.clamp(p + u * u + v * v + w * w, 0, 1)
 		return ramp(CYA, if m == 5 then 0.86 - h * 0.8 else 0.1 + 0.75 * h)
 	elseif m == 7 then
-		return ramp(AMB, 0.12 + (extra or 0) / 0.26)
+		return ramp(AMB, math.max(0.12, (extra or 0) / 0.28)) -- calm air is still drawn, a little lighter than the key
 	elseif m == 8 then
 		return ramp(DIV, 0.5 + (extra or 0) * 0.48)
 	end
@@ -276,7 +276,7 @@ local function air(m, u, v, w, p, extra)
 end
 Flow.air = air
 --- Colour of the bodywork at a point with outward normal n. m: 1 pressure, 2 drag, 3 downforce, 4 separation, 5 total pressure,
---- 6 speed, 7 turbulence, 8 pressure with the floor from the duct model. duct: { x0, x1, 32 values }
+--- 6 speed, 7 turbulence, 8 pressure with the floor from the duct model, 10 total pressure lost. duct: { x0, x1, 32 values }
 function Flow.surface(m, x, y, z, nx, ny, nz, duct)
 	local h = DX * 1.15
 	local px, py, pz = x + nx * h, y + ny * h, z + nz * h
@@ -303,6 +303,8 @@ function Flow.surface(m, x, y, z, nx, ny, nz, duct)
 		return ramp(CYA, math.clamp(p + u * u + v * v + w * w, 0, 1.05) / 1.05)
 	elseif m == 7 then
 		return ramp(AMB, swirl(px, py, pz) / 0.28)
+	elseif m == 10 then
+		return air(5, u, v, w, p)
 	end
 	h = DX * 1.2
 	local U, V, W = sample(px + nx * h, py + ny * h, pz + nz * h, true)

@@ -1,6 +1,7 @@
 -- The part library: every team's version of each part, alone or on the car, with what each would change.
 -- Counterpart of aero/src/labs/library.tsx and three/LibraryScene.tsx.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Aero")
 local Circuits = require(Shared.data.Circuits)
 local Components = require(Shared.data.Components)
@@ -496,7 +497,7 @@ local function detail(body)
 		end)
 		UI.note(s, Variants.VARIANT_USE[ref.variant])
 	end
-	local acts = UI.box(s, { row = true, gap = 6 })
+	local acts = UI.box(s, { row = true, gap = 6, wrap = true })
 	UI.button(acts, if fitted then "Fitted" else "Fit to car", function()
 		Store.setPart(cat, ref.team, ref.variant)
 		UI.toast(`Fitted {Describe.partName(cat, ref)}.`)
@@ -620,6 +621,7 @@ local function hud(view)
 		b.Text = if lib.onCar
 			then `shown on {Store.active().name}`
 			elseif lib.other then `near side. Far side: {Describe.partName(lib.cat, lib.other)}`
+			elseif UI.touch() then "drag to turn, pinch to zoom"
 			else "drag to turn, scroll to zoom"
 	end
 	say()

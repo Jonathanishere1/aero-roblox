@@ -135,8 +135,12 @@ function Replay.build(body, p)
 	top()
 
 	-- small map
-	local mini
+	local mini, quit
 	local function map()
+		if quit then
+			quit()
+			quit = nil
+		end
 		if mini then
 			mini:Destroy()
 			mini = nil
@@ -154,9 +158,20 @@ function Replay.build(body, p)
 			Parent = body,
 		})
 		UI.below(bar, mini, 8)
-		Hud.lapMap(mini, p, { color = Replay.mapColor(S.overlay) })
+		-- the map is made anew often, so it listens on its own and stops with the old one
+		Hud.lapMap(mini, {
+			on = function(keys, fn)
+				quit = Store.on(keys, fn)
+			end,
+		}, { color = Replay.mapColor(S.overlay) })
 	end
-	p.on({ "file", "a", "overlay" }, map)
+	p.done(function()
+		if quit then
+			quit()
+			quit = nil
+		end
+	end)
+	p.on({ "file", "a", "delta", "overlay" }, map)
 	local flat
 	Hud.sized(body, function()
 		local now = body.AbsoluteSize.Y / UI.scale < 350

@@ -1,7 +1,9 @@
 --!native
 -- The aerodynamics laboratory: a wind tunnel, the loads on every part, and how they change with speed, ride height, yaw and
 -- settings. Counterpart of aero/src/labs/aero.tsx and planes.tsx.
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Aero")
 local Config = require(Shared.data.Config)
 local Params = require(Shared.data.Params)
@@ -38,9 +40,7 @@ local COMPS = {
 	"cooling",
 }
 local signed = UI.signed
-local function fmt(v, d)
-	return string.format(`%.{d}f`, v)
-end
+local fmt = UI.num
 --- Rebuilds a panel only when the text returned by fn changes.
 local function watch(p, fn)
 	local was = fn()
@@ -673,12 +673,12 @@ local function plane(parent, name, x, o)
 				PaddingBottom = UDim.new(0, 3),
 			}),
 		})
-		area.MouseMoved:Connect(function(mx, my)
+		area.MouseMoved:Connect(function()
 			if not scale then
 				return
 			end
-			local at = area.AbsolutePosition
-			local a, b = (mx - at.X) / UI.scale, (my - at.Y) / UI.scale
+			local at = UserInputService:GetMouseLocation() - GuiService:GetGuiInset() - area.AbsolutePosition
+			local a, b = at.X / UI.scale, at.Y / UI.scale
 			local y, z = (a - left) / scale, (base - b) / scale
 			local u, v, w, c = Flow.sample(x, y, math.max(0, z))
 			tag.Visible = u ~= nil and z >= 0 and math.abs(y) <= 1.35 and z <= 1.35
@@ -736,14 +736,16 @@ local function planes(body, p)
 		{ new("UIGradient", { Color = ColorSequence.new(keys) }) }
 	)
 	UI.text(bar, tostring(LOST), { size = 13.5, wrap = false, color = C.ink2 })
-	UI.text(bar, "Seen from behind, metres. Point at it to read the air.", { size = 13.5, wrap = false, color = C.ink3 })
+	UI.rest(bar, `Seen from behind, metres. {if UI.touch() then "Touch" else "Point at"} it to read the air.`)
 	local room = new("Frame", { Size = UDim2.new(1, 0, 1, -34), Position = px(0, 34), Parent = body })
 	-- one large slice, its figures, and the other five to choose from
 	local wide, high = Stage.free() / UI.scale, body.AbsoluteSize.Y / UI.scale - 34
-	local big = math.clamp((high - 43) * 2 + 34, 200, wide * 0.42)
+	local tight = wide < 520 -- the smallest phones
+	local big = math.clamp((high - 43) * 2 + 34, 150, math.max(150, wide * (if tight then 0.36 else 0.42)))
+	local beside = if tight then 158 else 196
 	local first = new("Frame", { Size = UDim2.new(0, big, 1, 0), Parent = room })
-	local facts = new("Frame", { Size = UDim2.new(0, 196, 1, 0), Position = px(big, 0), Parent = room })
-	local rest = new("Frame", { Size = UDim2.new(1, -big - 196, 1, 0), Position = px(big + 196, 0), Parent = room })
+	local facts = new("Frame", { Size = UDim2.new(0, beside, 1, 0), Position = px(big, 0), Parent = room })
+	local rest = new("Frame", { Size = UDim2.new(1, -big - beside, 1, 0), Position = px(big + beside, 0), Parent = room })
 	local q = PLANES[chosen]
 	local placed = S.tun.slice == "rear" and math.abs(S.tun.sliceAt - q[2]) < 0.02
 	local function place()
@@ -762,7 +764,12 @@ local function planes(body, p)
 				{ "Lowest Cp", fmt(d.low, 2) },
 				{ "Most sideways", `{fmt(d.side * 100, 0)} %` },
 			})
-			UI.button(s, if placed then "Take out of the tunnel" else "Place in the tunnel", place, { small = true })
+			UI.button(
+				s,
+				if tight then (if placed then "Take out" else "Place in tunnel") elseif placed then "Take out of the tunnel" else "Place in the tunnel",
+				place,
+				{ small = true }
+			)
 		end,
 	})
 	local function choose(i)
@@ -805,6 +812,7 @@ local function flipped(list)
 end
 --- Suction is drawn upwards, as engineers do, so the values are turned over and the scale is written the right way.
 local UPSIDE = {
+	flip = true,
 	format = function(v)
 		return Chart.short(-v, 0.1)
 	end,
@@ -1284,7 +1292,7 @@ App.add({
 		{ title = "Ride height and yaw", build = rideHeight, flush = true },
 		{ title = "Response surface", least = 720, build = response, flush = true },
 		{ title = "Interactions", build = interactions },
-		{ title = "Components and settings", least = 900, build = shares, flush = true },
+		{ title = "Components and settings", least = 760, build = shares, flush = true },
 	},
 	enter = Tunnel.enter,
 	leave = function()
@@ -1299,7 +1307,9 @@ App.add({
 	key = function(k)
 		if k == Enum.KeyCode.Space then
 			put({ running = not S.tun.running })
+			return true
 		end
+		return false
 	end,
 })
 return {}

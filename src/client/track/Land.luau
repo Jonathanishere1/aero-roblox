@@ -422,11 +422,10 @@ function Land.build(T, R)
 	end
 end
 
---- Fills lakes and the sea with Roblox's own water.
+--- Finds the lakes and the sea. They are filled while the circuit is on show (see Track.flood).
 function Land.water(T, base)
-	local terrain = workspace.Terrain
 	local w, step = base.w, base.step
-	local any = false
+	local pools = {}
 	for j = 0, base.h - 1 do
 		local i = 0
 		while i < w do
@@ -438,8 +437,7 @@ function Land.water(T, base)
 				end
 				local x, z = base.x0 + ((i + e - 1) / 2) * step, base.z0 + j * step
 				local deep = 6
-				terrain:FillBlock(CFrame.new(x * STUD, (low - deep / 2) * STUD, z * STUD), Vector3.new((e - i + 0.9) * step, deep, step * 1.9) * STUD, M.Water)
-				any = true
+				table.insert(pools, { CFrame.new(x * STUD, (low - deep / 2) * STUD, z * STUD), Vector3.new((e - i + 0.9) * step, deep, step * 1.9) * STUD })
 				i = e
 			else
 				i += 1
@@ -449,12 +447,25 @@ function Land.water(T, base)
 			breathe()
 		end
 	end
-	if any then
-		T.water = true
+	T.pools = if #pools > 0 then pools else nil
+end
+--- Fills them with Roblox's own water.
+function Land.fill(T)
+	local terrain = workspace.Terrain
+	do
 		local night = T.look.night
 		terrain.WaterColor = if night then Color3.fromRGB(6, 14, 20) else Color3.fromRGB(38, 74, 84)
 		terrain.WaterTransparency, terrain.WaterReflectance = 0.12, if night then 0.35 else 0.55
 		terrain.WaterWaveSize, terrain.WaterWaveSpeed = 0.06, 8
+	end
+	for i, q in T.pools do
+		if not T.water then
+			return
+		end
+		terrain:FillBlock(q[1], q[2], M.Water)
+		if i % 24 == 0 then
+			breathe()
+		end
 	end
 end
 

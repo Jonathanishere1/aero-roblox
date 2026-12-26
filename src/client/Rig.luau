@@ -68,7 +68,8 @@ function Rig.show()
 		c.dim = if Rig.locate and sel then { id = sel, by = 0.86 } elseif apart and sel and not Rig.quiz then { id = sel, by = 0.9 } else nil
 		c.only = Rig.only
 		c.open = Rig.open
-		c.mark, c.hint = sel or nil, if apart or not Rig.click then hov or nil else nil
+		-- only the garage, where a part can be chosen, outlines the chosen one
+		c.mark, c.hint = if Rig.click then sel or nil else nil, if apart or not Rig.click then hov or nil else nil
 		c:show()
 	end
 end
@@ -131,6 +132,7 @@ function Rig.enter(o)
 	anim.ex = Rig.get("explode")
 	for _, c in cars do
 		c.model.Parent = Stage.world
+		c.apart = anim.ex -- or the parts inside stay hidden when the car is shown taken apart
 		c.steer, c.spin, c.roll = 0, 0, 0
 		c:setBrakeGlow(0, 0)
 	end
@@ -329,10 +331,11 @@ function Rig.fitPart(id, ex, side)
 	if not c or not p then
 		return nil
 	end
-	local corner = if p.group == "Corners" then 1 else 0
+	local wheel = p.group == "Corners"
 	local pts = posed(c, ex, function()
 		return corners(c, function(it)
-			return it.id == id and (it.corner == 0 or it.corner == math.max(1, corner)) and not (it.side == "R" and ex > 0 and p.explode[2] ~= 0)
+			-- of the four wheels the front left one, which is on the side the camera looks from
+			return it.id == id and (it.corner == 0 or it.corner == 2) and not (it.side == "R" and ex > 0 and p.explode[2] ~= 0)
 		end)
 	end)
 	if #pts == 0 then
@@ -349,7 +352,7 @@ function Rig.fitPart(id, ex, side)
 	local fw, fh, H = Stage.clear()
 	fw *= 1 - (side or 0)
 	local f = p.from
-	local dir = Vector3.new(f[1], f[3], if corner > 0 then math.abs(f[2]) + 0.3 else math.abs(f[2])).Unit
+	local dir = Vector3.new(f[1], f[3], if wheel then math.abs(f[2]) + 0.3 else math.abs(f[2])).Unit
 	local tan = math.tan(math.rad(Stage.fov / 2))
 	local D = math.max(0.5, r * 1.05 * H / (tan * math.min(fw - 40, fh * 0.94 - 8)))
 	local eye = at + dir * D

@@ -157,11 +157,24 @@ function Hud.map(parent, file, o)
 				local i = math.floor(c.s / file.ds + 0.5) % file.n
 				local x0, y0 = pt((i - 8) % file.n)
 				local x1, y1 = pt((i + 8) % file.n)
-				local x, y = pt(i)
+				local mx, my = pt(i)
 				local q = math.max(1e-6, math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2))
 				local sd = if c.dir == "L" then 1 else -1
-				x -= (y1 - y0) / q * -14 * sd
-				y += (x1 - x0) / q * 14 * sd
+				-- beside the turn, on whichever side and as far out as it takes to stay off the road
+				local x, y, room = mx, my, -1
+				for _, off in { 14, -14, 18, -18, 22, -22 } do
+					local ax_, ay_ = mx + (y1 - y0) / q * off * sd, my + (x1 - x0) / q * off * sd
+					local near = 1e9
+					for j = 1, #xs do
+						near = math.min(near, (xs[j] - ax_) ^ 2 + (ys[j] - ay_) ^ 2)
+					end
+					if near > room + 1 then
+						x, y, room = ax_, ay_, near
+					end
+					if room > 132 then
+						break
+					end
+				end
 				local clear = true
 				for _, u in used do
 					if (u[1] - x) ^ 2 + (u[2] - y) ^ 2 < 121 then
@@ -361,7 +374,7 @@ function Hud.telemetry(parent, p)
 			ers = L("ers"),
 			soc = L("soc"),
 			left = if a.ch.mode[i] > 0.5 then "Straight mode" else "Corner mode",
-			right = if d then `{UI.signed(d, 3)} s to comparison` else string.format("%.1f g side, %.1f g long.", math.abs(L("ay")), L("ax")),
+			right = if d then `{UI.signed(d, 3)} s to comparison` else string.format("%.1f g side, %s g long.", math.abs(L("ay")), UI.signed(L("ax"), 1)),
 			rightColor = if d then (if d < 0 then Color3.fromHex("#62d48a") else Color3.fromHex("#ff7a6b")) else C.ink,
 		})
 	end
@@ -478,7 +491,7 @@ function Hud.tyres(parent)
 			end
 			Hud.write(out[1], string.format("%.1f %%", wear * 100))
 			Hud.write(out[2], string.format("%.1f kg", fuel))
-			Hud.write(out[3], string.format("%.0f C", brakes))
+			Hud.write(out[3], string.format("%.0f °C", brakes))
 		end
 end
 function Hud.ball(parent, R, max)

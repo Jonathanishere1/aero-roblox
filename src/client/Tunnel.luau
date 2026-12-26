@@ -152,7 +152,7 @@ Tunnel.FLOW = {
 		unit = "total pressure lost",
 		set = preset({ shape = true, slice = "rear", sliceAt = 4.6 }),
 		air = 5,
-		surf = 5,
+		surf = 10,
 		kind = "wake",
 		look = { { 6.9, 2.7, 5.6 }, { 1.3, 0.5, 0 } },
 	},
@@ -502,6 +502,13 @@ end
 local function toScene(x, y, z)
 	return Vector3.new(x - CX, z, -y) * STUD
 end
+local function airSpeed()
+	local T = S.tun
+	local v = if T.running then airRate * (0.5 + 1.9 * T.speed / 250) else 0
+	for i = 1, usedB do
+		beams[i].TextureSpeed = v
+	end
+end
 local function buildAir(T, stale)
 	local D = FLOW[T.flow]
 	local few = if UserInputService.TouchEnabled then 0.5 else 1
@@ -609,17 +616,11 @@ local function buildAir(T, stale)
 		beams[i].Enabled = false
 	end
 	airPart.Parent = root
+	airSpeed() -- the wind may have been changed or stopped in the meantime
 	return true
 end
-local function airSpeed()
-	local T = S.tun
-	local v = if T.running then airRate * (0.5 + 1.9 * T.speed / 250) else 0
-	for i = 1, usedB do
-		beams[i].TextureSpeed = v
-	end
-end
 
--- ---- cutting planes ---------------------------------------------------------------------------------------------------------
+-- ---- cutting planes --------------------------------------------------------------------------------------------------------
 local planes, planeImage = {}, nil
 local STEP = 0.0125
 local function drawPlane(axis, at, mode)
@@ -714,7 +715,7 @@ local function buildPlanes(T, stale)
 	local list = if T.slice == "none" then {} elseif T.slice == "scan" then SCAN else { T.sliceAt }
 	local axis = if T.slice == "scan" then "rear" else T.slice
 	for i, at in list do
-		local b, nx, ny, w, h = drawPlane(axis, at, if T.slice == "scan" then 5 else FLOW[T.flow].air)
+		local b, nx, ny, w, h = drawPlane(axis, at, FLOW[T.flow].air)
 		if stale() then
 			return false
 		end
@@ -925,6 +926,7 @@ local function buildTint(T, P, stale)
 		tinted[it] = true
 		part.CFrame = cf
 		part.Transparency = it.shown
+		part.Color = Color3.new(1, 1, 1) -- the colours are in the mesh, and Roblox mixes them with the grey a new part has
 		part.CastShadow = it.shown == 0 and e.t >= 60
 		part.Parent = it.home
 		c:gather()
@@ -1466,6 +1468,26 @@ local function frame(c, dt)
 	local d = T.mode - act
 	act = if math.abs(d) > 0.002 then act + d * (1 - math.exp(-dt * 8)) else T.mode
 	c.hF, c.hR, c.front, c.rear, c.roll, c.steer = P.hF, P.hR, act, act, 0, 0
+	if kit and kit.Parent then
+		-- the cameras hang on the walls, so they go with the wall that is not drawn
+		local eye = Stage.camera.CFrame.Z / STUD
+		for s, g in cameras do
+			local want = if eye * s > 2.6 then nil else kit
+			if g.Parent ~= want then
+				g.Parent = want
+			end
+		end
+	end
+	if #marks.tufts > 1 then
+		phase += if T.running then dt * 18 else 0
+		local now = math.floor(phase) % PHASES + 1
+		for i, p in marks.tufts do
+			local want = if i == now then root else nil
+			if p.Parent ~= want then
+				p.Parent = want
+			end
+		end
+	end
 	if not T.running then
 		return
 	end
@@ -1480,14 +1502,6 @@ local function frame(c, dt)
 		workspace:BulkMoveTo(belt, to, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 	if kit and kit.Parent then
-		-- the cameras hang on the walls, so they go with the wall that is not drawn
-		local eye = Stage.camera.CFrame.Z / STUD
-		for s, g in cameras do
-			local want = if eye * s > 2.6 then nil else kit
-			if g.Parent ~= want then
-				g.Parent = want
-			end
-		end
 		local y = 0.78 * math.sin(clock * 0.32)
 		local off = Vector3.new(RAKE.x - CX, 0, -y) * STUD
 		local to = table.create(#rakeParts)
@@ -1502,16 +1516,6 @@ local function frame(c, dt)
 				local u, v, w, p = Flow.sample(RAKE.x - 0.14, y - q[3], q[2], true)
 				local h = if u then math.clamp(p + u * u + v * v + w * w, 0, 1) else 1
 				q[1].Color = Flow.color("cya", 0.1 + 0.88 * h)
-			end
-		end
-	end
-	if #marks.tufts > 1 then
-		phase += dt * 18
-		local now = math.floor(phase) % PHASES + 1
-		for i, p in marks.tufts do
-			local want = if i == now then root else nil
-			if p.Parent ~= want then
-				p.Parent = want
 			end
 		end
 	end

@@ -104,22 +104,19 @@ buildVehicle = function(cfg, rho, map)
 	end))
 	local dry = ComponentsM.FIXED_MASS
 		+ JS.reduce(
-			JS.values(
-				masses,
-				{
-					"nose",
-					"front_wing",
-					"front_suspension",
-					"sidepods",
-					"engine_cover",
-					"floor",
-					"diffuser",
-					"rear_wing",
-					"rear_suspension",
-					"power_unit",
-					"wheels",
-				}
-			),
+			JS.values(masses, {
+				"nose",
+				"front_wing",
+				"front_suspension",
+				"sidepods",
+				"engine_cover",
+				"floor",
+				"diffuser",
+				"rear_wing",
+				"rear_suspension",
+				"power_unit",
+				"wheels",
+			}),
 			function(a, b)
 				return a + b
 			end,

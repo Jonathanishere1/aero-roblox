@@ -111,6 +111,39 @@ local function fit()
 end
 fit()
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+-- Phones with a notch leave a strip free at each side (and one under the screen), where the 3D world would show beside the panels
+-- and beside the opening screen. These pieces cover them.
+local rim = Instance.new("ScreenGui")
+rim.Name = "AeroEdges"
+rim.ScreenInsets = Enum.ScreenInsets.None
+rim.ResetOnSpawn = false
+rim.DisplayOrder = 9
+rim.Parent = gui.Parent
+local whole = new("Frame", { Size = UDim2.fromScale(1, 1), Parent = rim })
+local rims, asked = {}, { true, true, true }
+for i = 1, 3 do
+	rims[i] = new("Frame", { BackgroundColor3 = if i == 3 then C.pit else C.panel, Parent = whole })
+end
+local function trim()
+	local at, all = root.AbsolutePosition - whole.AbsolutePosition, whole.AbsoluteSize
+	local w, h = UI.size.X * UI.scale, UI.size.Y * UI.scale
+	local sides = { { 0, at.X }, { at.X + w, all.X - at.X - w } }
+	for i, q in sides do
+		rims[i].Position, rims[i].Size = px(q[1], 0), UDim2.new(0, math.max(0, q[2]), 1, 0)
+		rims[i].Visible = asked[i] and q[2] >= 1
+	end
+	local low = all.Y - at.Y - h
+	rims[3].Position, rims[3].Size = px(0, at.Y + h), UDim2.new(1, 0, 0, math.max(0, low))
+	rims[3].Visible = asked[3] and low >= 1
+end
+whole:GetPropertyChangedSignal("AbsoluteSize"):Connect(trim)
+UI.resized:Connect(trim)
+--- Which strips are covered: left, right, bottom.
+function UI.edges(left, right, bottom)
+	asked = { left, right, bottom }
+	trim()
+end
+trim()
 --- Room at the top taken by Roblox's own buttons: left edge of the free part and the bar's height, in interface units.
 function UI.topbar()
 	local r = GuiService.TopbarInset
@@ -205,6 +238,83 @@ function UI.below(strip, o, gap)
 	end
 	strip:GetPropertyChangedSignal("AbsoluteSize"):Connect(at)
 	at()
+end
+--- True on a phone or tablet, where words such as "click" and "scroll" are wrong.
+function UI.touch()
+	return UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+end
+--- The same sentence for fingers.
+function UI.words(text)
+	return if UI.touch() then (string.gsub(string.gsub(text, "Click", "Tap"), "click", "tap")) else text
+end
+--- A remark at the end of a row of controls. It takes the room they leave, on two lines if it must, and goes when there is none.
+function UI.rest(bar, text, o)
+	o = o or {}
+	local t = new("TextLabel", {
+		Text = text,
+		TextSize = o.size or 14,
+		FontFace = F.text,
+		TextColor3 = o.color or C.ink3,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		LineHeight = 0.9,
+		Size = UDim2.new(0, 0, 1, 0),
+		Visible = false,
+		LayoutOrder = order(bar),
+		Parent = bar,
+	})
+	local rows = bar:FindFirstChildOfClass("UIListLayout")
+	local function fit()
+		if t.Parent ~= bar then
+			return
+		end
+		local room = bar.AbsoluteSize.X / UI.scale
+		for _, c in bar:GetChildren() do
+			if c ~= t and c:IsA("GuiObject") and c.Visible then
+				room -= c.AbsoluteSize.X / UI.scale + rows.Padding.Offset
+			end
+		end
+		local size = UDim2.new(0, math.max(0, math.floor(room)), 1, 0)
+		if t.Size ~= size then
+			t.Visible = room >= 70
+			t.Size = size
+		end
+	end
+	for _, c in bar:GetChildren() do
+		if c ~= t and c:IsA("GuiObject") then
+			c:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		end
+	end
+	bar:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	fit()
+	task.defer(fit)
+	return t
+end
+--- Keeps a message in the middle of what can be seen. In a small window a panel is taller than its frame, so the middle of the
+--- panel itself can be out of sight.
+function UI.middle(o)
+	local roll = o:FindFirstAncestorOfClass("ScrollingFrame")
+	if not roll or o.Parent.Parent ~= roll:FindFirstChild("Slot") then
+		return o
+	end
+	local body, at, size = o.Parent, o.Position, o.Size
+	local function place()
+		if o.Parent ~= body then
+			return -- already replaced by what it was waiting for
+		end
+		local seen, all = roll.AbsoluteSize.Y / UI.scale, body.AbsoluteSize.Y / UI.scale
+		local cut = if seen > 40 and all > seen + 1 then seen else nil
+		if o.AnchorPoint.Y == 0.5 then
+			o.Position = if cut then UDim2.new(at.X.Scale, at.X.Offset, 0, cut / 2) else at
+		else
+			o.Size = if cut then UDim2.new(size.X.Scale, size.X.Offset, 0, cut) else size
+		end
+	end
+	roll:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+	body:GetPropertyChangedSignal("AbsoluteSize"):Connect(place)
+	place()
+	return o
 end
 function UI.clear(f)
 	for _, c in f:GetChildren() do
@@ -529,7 +639,8 @@ function UI.slider(parent, o)
 		end
 	end)
 	box.FocusLost:Connect(function()
-		local v = tonumber(string.match(box.Text, "%-?%d+%.?%d*"))
+		local typed = string.gsub(string.gsub(box.Text, "\u{2212}", "-"), ",", ".")
+		local v = tonumber(string.match(typed, "%-?%d*%.?%d+"))
 		if v then
 			push(v)
 			if o.onDone then
@@ -553,10 +664,8 @@ function UI.slider(parent, o)
 		UI.tip(name, o.tip)
 	end
 	function api:set(v)
-		if v ~= api.value then
-			api.value = v
-			paint()
-		end
+		api.value = v
+		paint() -- also for the same value, because its starting value may be another one now
 	end
 	paint()
 	return api
@@ -588,6 +697,10 @@ local function moveTip()
 	local s = tipBox.AbsoluteSize / UI.scale
 	tipBox.Position = px(math.clamp(m.X + 14, 4, UI.size.X - s.X - 4), math.clamp(m.Y + 18, 4, UI.size.Y - s.Y - 4))
 end
+local function hideTip()
+	tipFor = nil
+	tipBox.Visible = false
+end
 --- Explains a control when the pointer rests on it.
 function UI.tip(b, text)
 	b.MouseEnter:Connect(function()
@@ -603,18 +716,13 @@ function UI.tip(b, text)
 			end
 		end)
 	end)
-	b.MouseLeave:Connect(function()
+	local function gone()
 		if tipFor == b then
-			tipFor = nil
-			tipBox.Visible = false
+			hideTip()
 		end
-	end)
-	b.Destroying:Connect(function()
-		if tipFor == b then
-			tipFor = nil
-			tipBox.Visible = false
-		end
-	end)
+	end
+	b.MouseLeave:Connect(gone)
+	b.Destroying:Connect(gone)
 end
 
 local popup
@@ -624,6 +732,7 @@ function UI.closePopup()
 		popup = nil
 	end
 end
+UI.resized:Connect(UI.closePopup) -- its button has moved
 --- A drop-down list. With menu, it is a list of things to do: it keeps its own name and every line works each time. options: { { value, label, small? } … } or a function returning them. Returns an object with :set(value).
 function UI.select(parent, options, value, onPick, o)
 	o = o or {}
@@ -677,6 +786,7 @@ function UI.select(parent, options, value, onPick, o)
 			return
 		end
 		local opts = get()
+		hideTip() -- it would lie over the list
 		popup = new("TextButton", { Text = "", Size = UDim2.fromScale(1, 1), ZIndex = 80, Parent = over })
 		popup.Activated:Connect(UI.closePopup)
 		local at, size = (b.AbsolutePosition - root.AbsolutePosition) / UI.scale, b.AbsoluteSize / UI.scale
@@ -698,8 +808,12 @@ function UI.select(parent, options, value, onPick, o)
 		stroke(f, C.line2)
 		round(f)
 		list(f, 0)
+		local chosen = 0
 		for i, q in opts do
 			local on = q[1] == api.value
+			if on then
+				chosen = i
+			end
 			local r = new("TextButton", {
 				Text = "",
 				BackgroundColor3 = C.pick,
@@ -751,6 +865,19 @@ function UI.select(parent, options, value, onPick, o)
 				end
 			end)
 		end
+		-- a long list opens at the line that is chosen now
+		if chosen * 27 > h - 27 then
+			task.spawn(function()
+				-- the list gets its full height a moment after it is made
+				for _ = 1, 3 do
+					task.wait()
+					if not f.Parent then
+						return
+					end
+					f.CanvasPosition = Vector2.new(0, math.clamp(chosen * 27 - h / 2, 0, #opts * 27 + 2 - h) * UI.scale)
+				end
+			end)
+		end
 	end)
 	function api:set(v)
 		api.value = v
@@ -798,8 +925,13 @@ function UI.toast(text, bad)
 end
 
 --- A window over everything. Returns its body and a function that closes it.
+--- True while a dialog lies over everything else.
+function UI.busy()
+	return UI.veil ~= nil and UI.veil.Parent ~= nil
+end
 function UI.dialog(title, width, height)
 	UI.closePopup()
+	hideTip()
 	local veil = new("TextButton", {
 		Text = "",
 		BackgroundColor3 = Color3.fromHex("#040506"),
@@ -808,6 +940,7 @@ function UI.dialog(title, width, height)
 		ZIndex = 60,
 		Parent = over,
 	})
+	UI.veil = veil
 	local w, h = math.min(width, UI.size.X - 24), math.min(height, UI.size.Y - 24)
 	local f = new("TextButton", {
 		Text = "",
@@ -832,8 +965,12 @@ function UI.dialog(title, width, height)
 		Parent = f,
 	})
 	local closed = Instance.new("BindableEvent")
+	local refit = UI.resized:Connect(function()
+		f.Size = px(math.min(width, UI.size.X - 24), math.min(height, UI.size.Y - 24))
+	end)
 	local function close()
 		if veil.Parent then
+			refit:Disconnect()
 			closed:Fire()
 			veil:Destroy()
 		end
@@ -917,7 +1054,7 @@ function UI.section(parent, title, o)
 		local h = new("Frame", { Size = UDim2.new(1, 0, 0, 24), LayoutOrder = order(f), Parent = f })
 		local l = new("Frame", { Size = UDim2.fromScale(1, 1), Parent = h })
 		list(l, 9, true)
-		new("TextLabel", {
+		local name = new("TextLabel", {
 			Text = title,
 			TextSize = 16,
 			FontFace = F.head,
@@ -928,7 +1065,20 @@ function UI.section(parent, title, o)
 			Parent = l,
 		})
 		if o.prov then
-			UI.prov(l, o.prov)
+			local mark = UI.prov(l, o.prov)
+			if mark.Visible then
+				-- a narrow panel may have no room for it
+				local function fit()
+					local w = h.AbsoluteSize.X / UI.scale
+					local fits = w < 1 or name.AbsoluteSize.X / UI.scale + 9 + #UI.PROV[o.prov][1] * 6.4 <= w
+					if mark.Visible ~= fits then
+						mark.Visible = fits
+					end
+				end
+				h:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+				name:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+				task.defer(fit)
+			end
 		end
 		if o.right then
 			local r = new("Frame", { Size = UDim2.fromScale(1, 1), Parent = h })
@@ -1069,6 +1219,15 @@ end
 --- set large on the left and the others stand beside it.
 function UI.figures(parent, figs, columns, lead)
 	local LINE, first = 27, if lead then 2 else 1
+	-- a name, its change and its value need some room side by side
+	local need = 118
+	for _, q in figs do
+		need = if q[4] then 176 else need
+	end
+	local across = parent.AbsoluteSize.X / UI.scale
+	if not lead and across > 0 and across / columns < need then
+		columns = math.max(1, math.floor(across / need))
+	end
 	local rows = math.ceil((#figs - first + 1) / columns)
 	-- in a narrow panel the large figure goes above the others, so that their names fit
 	local width = parent.AbsoluteSize.X / UI.scale
@@ -1082,7 +1241,7 @@ function UI.figures(parent, figs, columns, lead)
 		return if flat then "same" else UI.signed(q[4]), if flat or not q[5] then C.ink3 elseif (q[4] > 0) == (q[5] == "up") then C.green else C.bad
 	end
 	-- inside a section the lines already stand clear of the edge
-	local inset = if parent:FindFirstChildOfClass("UIPadding") then 0 else 12
+	local inset = if parent:FindFirstChildOfClass("UIPadding") or (parent.Parent and parent.Parent:FindFirstChildOfClass("UIPadding")) then 0 else 12
 	local left = 0
 	if lead then
 		left = if above > 0 then 0 else 0.27
@@ -1125,7 +1284,7 @@ function UI.figures(parent, figs, columns, lead)
 			Position = UDim2.new(left + (k % columns) * wide, if inset > 0 then 12 else (k % columns) * 9, 0, above + 4 + k // columns * LINE),
 			Parent = f,
 		})
-		new("TextLabel", {
+		local name = new("TextLabel", {
 			Text = q[1],
 			TextSize = 14.5,
 			FontFace = F.text,
@@ -1137,16 +1296,25 @@ function UI.figures(parent, figs, columns, lead)
 		})
 		local word, color = delta(q)
 		local tail = if word then `<font color="#{color:ToHex()}">{word}</font>    ` else ""
-		new("TextLabel", {
+		local value = new("TextLabel", {
 			Text = `{tail}{q[2]}{if q[3] then " " .. q[3] else ""}`,
 			RichText = true,
 			TextSize = 14.5,
 			FontFace = F.num,
 			TextColor3 = C.ink,
 			TextXAlignment = Enum.TextXAlignment.Right,
-			Size = UDim2.new(1, 0, 1, 0),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.new(0, 0, 1, 0),
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
 			Parent = b,
 		})
+		-- the name gets all the room its value leaves
+		local function fit()
+			name.Size = UDim2.new(1, -value.AbsoluteSize.X / UI.scale - 8, 1, 0)
+		end
+		value:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		task.defer(fit)
 	end
 	new("Frame", {
 		BackgroundColor3 = C.line,
@@ -1159,13 +1327,27 @@ end
 
 -- ---- words and numbers ------------------------------------------------------------------------------------------------------
 local MINUS = "\u{2212}"
---- The comparison's own sentence about apex speed, in plainer words. The engine keeps the original wording, which the parity tests compare.
+--- The comparison's own sentences in plainer words and with the signs used elsewhere. The engine keeps the original wording, which the parity
+--- tests compare.
 function UI.why(text)
-	return (
-		string.gsub(text, "Apex speed is ([+%-\u{2212}]?)([%d%.]+) km/h %(", function(sign, v)
-			return `{v} km/h {if sign == "+" then "faster" else "slower"} at the apex (`
-		end)
-	)
+	text = string.gsub(text, "Apex speed is ([+%-\u{2212}]?)([%d%.]+) km/h %(", function(sign, v)
+		return `{v} km/h {if sign == "+" then "faster" else "slower"} at the apex (`
+	end)
+	-- two speeds that round to the same figure say nothing
+	text = string.gsub(text, " %((%d+) against (%d+)%)", function(m, n)
+		return if m == n then "" else nil
+	end)
+	text = string.gsub(text, "(%d)%% ", "%1 %% ")
+	text = string.gsub(text, "(%d) C ", "%1 °C ")
+	return (string.gsub(text, "up to %-", `up to {MINUS}`))
+end
+--- A number with d decimals: a true minus sign, no "minus zero", and a comma in five figures and more.
+function UI.num(v, d)
+	local text = string.format(`%.{d or 0}f`, math.abs(v))
+	if v < 0 and tonumber(text) ~= 0 then
+		return MINUS .. text
+	end
+	return if math.abs(v) >= 10000 then (string.gsub(text, "^(%d+)(%d%d%d)", "%1,%2", 1)) else text
 end
 function UI.signed(v, d)
 	local a = math.abs(v)
@@ -1181,12 +1363,20 @@ function UI.lapText(t, d)
 		return "--"
 	end
 	d = d or 3
+	-- rounded before it is split, or 59.9996 s would read 0:60.000
+	t = math.floor(t * 10 ^ d + 0.5) / 10 ^ d
 	local m = math.floor(t / 60)
-	return string.format(`%d:%0{d + 3}.{d}f`, m, t - m * 60)
+	return string.format(`%d:%0{d + 3}.{d}f`, m, math.max(0, t - m * 60))
 end
 function UI.hms(t)
+	t = math.floor(t * 10 + 0.5) / 10
 	local h, m = math.floor(t / 3600), math.floor(t % 3600 / 60)
-	return if h > 0 then string.format("%d:%02d:%04.1f", h, m, t % 60) else string.format("%d:%04.1f", m, t % 60)
+	local s = math.max(0, t - h * 3600 - m * 60)
+	return if h > 0 then string.format("%d:%02d:%04.1f", h, m, s) else string.format("%d:%04.1f", m, s)
+end
+--- Makes a name that a player typed safe to put into text with formatting.
+function UI.plain(text)
+	return (string.gsub(string.gsub(string.gsub(text, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"))
 end
 
 function UI.tween(o, t, props, style)

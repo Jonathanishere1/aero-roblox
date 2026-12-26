@@ -310,13 +310,26 @@ local function build(body, p)
 	local c = a.ch
 	local bar = new("Frame", { Size = UDim2.new(1, -16, 0, 42), Position = px(8, 3), Parent = body })
 	UI.list(bar, 10, true)
-	local t = new("Frame", { Size = px(390, 36), LayoutOrder = UI.order(bar), Parent = bar })
+	local tight = L.wide() < 700
+	local t = new("Frame", { Size = px(L.span(if tight then 178 else 445), 36), LayoutOrder = UI.order(bar), Parent = bar })
 	L.transport(t, p)
-	UI.seg(bar, { { "all", "Combined" }, { "side", "Cornering" }, { "fore", "Braking and power" } }, kind, function(v)
+	local function pick(v)
 		kind = v
 		p.rebuild()
-	end)
-	Replay.scale(bar, if kind == "fore" then Canvas.div else Canvas.seq, if kind == "fore" then "power" else "0 g", if kind == "fore" then "braking" else "6 g")
+	end
+	local kinds = { { "all", "Combined" }, { "side", "Cornering" }, { "fore", "Braking and power" } }
+	if tight then
+		UI.select(bar, kinds, kind, pick, { width = 156 })
+	else
+		UI.seg(bar, kinds, kind, pick)
+	end
+	local scale = Replay.scale(
+		bar,
+		if kind == "fore" then Canvas.div else Canvas.seq,
+		if kind == "fore" then "power" else "0 g",
+		if kind == "fore" then "braking" else "6 g"
+	)
+	scale.Visible = not tight
 	local main = new("Frame", { Size = UDim2.new(1, 0, 1, -46), Position = px(0, 46), Parent = body })
 	local left = new("Frame", { Size = UDim2.new(0.6, 0, 1, 0), Parent = main })
 	title(

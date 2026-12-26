@@ -29,13 +29,9 @@ teamConfig = function(team, name, id)
 	}
 end
 local BASELINE_ID = "baseline-sf26"
+local BASELINE_NOTE = "Reference car for every comparison. Read-only."
 local function baseline()
-	return (
-		JS.merge(
-			teamConfig("ferrari", "Ferrari SF-26 baseline", BASELINE_ID),
-			{ created = 0, updated = 0, notes = "Reference car for every comparison. Read-only." }
-		)
-	)
+	return (JS.merge(teamConfig("ferrari", "Ferrari SF-26 baseline", BASELINE_ID), { created = 0, updated = 0, notes = BASELINE_NOTE }))
 end
 -- Order-independent fingerprint of everything that affects results.
 configHash = function(c)
@@ -50,6 +46,14 @@ configHash = function(c)
 		end),
 		","
 	)))
+end
+-- The first n characters of a text. Never half a character, because that could not be saved.
+local function cut(s, n)
+	if not utf8.len(s) then
+		return "Car"
+	end
+	local e = utf8.offset(s, n + 1)
+	return if e then string.sub(s, 1, e - 1) else s
 end
 -- Validate an imported configuration. Throws with a readable reason; clamps numbers to their limits.
 parseConfig = function(raw)
@@ -76,10 +80,11 @@ parseConfig = function(raw)
 		end
 	end
 	local t = os.time() * 1000
+	local notes = cut(JS.str((if o.notes ~= nil then o.notes else "")), 2000)
 	return {
 		id = uid(),
-		name = JS.slice(o.name, 0, 80),
-		notes = JS.sub(JS.str((if o.notes ~= nil then o.notes else "")), 0, 2000),
+		name = cut(o.name, 80),
+		notes = if notes == BASELINE_NOTE then "" else notes, -- copies of the reference car used to keep its description
 		created = t,
 		updated = t,
 		parts = parts,
@@ -108,6 +113,7 @@ return {
 	uid = uid,
 	teamConfig = teamConfig,
 	BASELINE_ID = BASELINE_ID,
+	BASELINE_NOTE = BASELINE_NOTE,
 	baseline = baseline,
 	configHash = configHash,
 	parseConfig = parseConfig,

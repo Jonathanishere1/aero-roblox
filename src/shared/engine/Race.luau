@@ -65,25 +65,22 @@ simulateRace = function(V, T, cond, p, onLap)
 				best = math.min(best, t)
 				worst = math.max(worst, t)
 			end
-			table.insert(
-				laps,
-				{
-					lap = k,
-					time = t,
-					total = total,
-					compound = comp,
-					age = age,
-					wearF = q.tyre.wearF,
-					wearR = q.tyre.wearR,
-					fuel = math.max(0, fuel),
-					tF = q.tyre.tF,
-					tR = q.tyre.tR,
-					wetness = wet,
-					pit = not not stop,
-					vMax = q.vMax,
-					deployed = q.energy.deployed,
-				}
-			)
+			table.insert(laps, {
+				lap = k,
+				time = t,
+				total = total,
+				compound = comp,
+				age = age,
+				wearF = q.tyre.wearF,
+				wearR = q.tyre.wearR,
+				fuel = math.max(0, fuel),
+				tF = q.tyre.tF,
+				tR = q.tyre.tR,
+				wetness = wet,
+				pit = not not stop,
+				vMax = q.vMax,
+				deployed = q.energy.deployed,
+			})
 			tyre = q.tyre
 			if (math.max(tyre.wearF, tyre.wearR) >= 0.97) and not (JS.truthy(warning)) then
 				warning = "The "
@@ -227,20 +224,16 @@ monteCarlo = function(V, T, cond, compound, n, seed, sig, onStep)
 	local X = {}
 	for k = 0, n - 1 do
 		local x = { 1 + r.n() * 0.012, 1 + r.n() * sig.lift, 1 + r.n() * sig.drag, r.n() * 3.5, math.max(0, 1.6 + r.n() * 1.2), r.u() * 360, r.n() * 0.0022 }
-		local q = LapM.simulateLap(
-			V,
-			T,
-			{
-				mode = "qualifying",
-				compound = compound,
-				cond = JS.merge(cond, { trackTemp = cond.trackTemp + x[4], wind = cond.wind + x[5], windDir = x[6] }),
-				fuel = 6,
-				iters = 3,
-				grip = x[1],
-				lift = x[2],
-				drag = x[3],
-			}
-		)
+		local q = LapM.simulateLap(V, T, {
+			mode = "qualifying",
+			compound = compound,
+			cond = JS.merge(cond, { trackTemp = cond.trackTemp + x[4], wind = cond.wind + x[5], windDir = x[6] }),
+			fuel = 6,
+			iters = 3,
+			grip = x[1],
+			lift = x[2],
+			drag = x[3],
+		})
 		table.insert(times, (q.time * (1 + x[7])))
 		table.insert(vMax, (q.vMax * 3.6))
 		table.insert(X, x)

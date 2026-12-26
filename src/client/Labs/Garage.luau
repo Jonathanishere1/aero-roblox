@@ -37,7 +37,7 @@ local Garage = { VIEWS = VIEWS }
 -- ---- taking the car apart, the tour, and the quiz ---------------------------------------------------------------------------
 local CARD = 306
 local mode = { tour = false, locate = false, quiz = nil }
-local cardHost, hoverLabel
+local cardHost, hoverLabel, spreadHost
 local hintHost -- in the toolbar, so that nothing lies over the parts
 local drawCard
 
@@ -95,6 +95,29 @@ local function setMode(patch)
 	Rig.locate, Rig.quiz = mode.locate, mode.quiz ~= nil and not (mode.quiz.result or mode.quiz.over)
 	Rig.show()
 end
+--- Lets go of the chosen part, and of the tour or the look at it on the car.
+local function clear()
+	setMode({})
+	select(nil)
+	drawCard()
+end
+--- True while the player is looking for a part, so that nothing on screen may name it.
+local function asking()
+	local q = mode.quiz
+	return q ~= nil and not q.result and not q.over
+end
+--- Puts the comparison car next to this one, or takes it away.
+local function sideBySide(on)
+	if on then
+		setMode({})
+		Store.set({ compare = true, explode = 0, selected = false, underfloor = false })
+	else
+		Store.set({ compare = false, underfloor = false })
+	end
+	drawCard()
+	local v = if on then VIEWS.compare else VIEWS.hero
+	Stage.look(v[1], v[2], { long = true, near = 0.9 })
+end
 function Garage.takeApart(on)
 	local go = if on ~= nil then on else not (S.explode > 0.5)
 	setMode({})
@@ -102,7 +125,7 @@ function Garage.takeApart(on)
 		selected = false,
 		hover = false,
 		explode = if go then 1 else 0,
-		underfloor = if go then false else S.underfloor,
+		underfloor = false,
 		xray = if go then false else S.xray,
 		compare = if go then false else S.compare,
 	})
@@ -122,6 +145,9 @@ local function index(id)
 	return 0
 end
 local function step(d)
+	if mode.quiz then
+		return
+	end
 	local i = index(S.selected)
 	local n = if i == 0 then (if d > 0 then 1 else #PARTS) else (i - 1 + d) % #PARTS + 1
 	select(PARTS[n].id)
@@ -212,6 +238,7 @@ function drawCard()
 	end
 	UI.clear(cardHost)
 	UI.clear(hintHost)
+	spreadHost.Visible = true
 	local q = mode.quiz
 	hintHost.Visible = S.explode > 0 and not q and not S.selected
 	if S.explode == 0 then
@@ -219,7 +246,7 @@ function drawCard()
 	end
 	if not q and not S.selected then
 		local r = hintHost
-		UI.text(r, "Click any part to see what it is for", { wrap = false, size = 14.5, color = C.ink2 })
+		UI.text(r, UI.words("Click any part to see what it is for"), { wrap = false, size = 14.5, color = C.ink2 })
 		UI.button(r, "Start the tour", function()
 			setMode({ tour = true })
 			select(PARTS[1].id)
@@ -229,15 +256,33 @@ function drawCard()
 	end
 	local f = new("Frame", {
 		BackgroundColor3 = Color3.fromHex("#1e1e1d"),
-		BackgroundTransparency = 0.04,
-		Size = px(CARD - 16, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
+		Size = px(CARD - 16, 60),
 		Position = px(10, 52),
 		Active = true,
 		Parent = cardHost,
 	})
 	UI.stroke(f, C.line2)
-	local b = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = f })
+	-- a long card scrolls in a low window, and its buttons at the bottom stay in reach
+	local low = if q then 0 else 82
+	local roll = UI.scroll(f, UDim2.new(1, 0, 1, -low))
+	local b = new("Frame", { Size = px(CARD - 16, 0), AutomaticSize = Enum.AutomaticSize.Y, Parent = roll }) -- as wide with a scroll bar as without
+	local function fit()
+		local room = cardHost and math.floor(cardHost.AbsoluteSize.Y / UI.scale) - 60 or 0
+		if room < 100 or not f.Parent then
+			return
+		end
+		local tall = math.min(math.ceil(b.AbsoluteSize.Y / UI.scale) + low, room)
+		if f.Size.Y.Offset ~= tall then
+			f.Size = px(CARD - 16, tall)
+		end
+		spreadHost.Visible = tall < room - 58
+	end
+	b:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	local refit = cardHost:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+	f.Destroying:Connect(function()
+		refit:Disconnect()
+	end)
+	task.defer(fit)
 	UI.list(b, 7)
 	UI.pad(b, 14, 11, 14, 13)
 	local function done()
@@ -278,7 +323,7 @@ function drawCard()
 			end, { small = true, go = true })
 		else
 			UI.text(b, `Find the part, {q.i} of {#q.ids}`, { size = 14, color = C.ink3 })
-			UI.text(b, "Click the part that does this", { size = 16, font = F.head })
+			UI.text(b, UI.words("Click the part that does this"), { size = 16, font = F.head })
 			UI.text(b, p.about, { size = 17 })
 			if q.said ~= "" then
 				local n = TRIES - q.misses
@@ -315,7 +360,9 @@ function drawCard()
 	if p.rule then
 		UI.note(b, `In the rules: {p.rule}. {Real.article(p)}`)
 	end
-	local acts = UI.box(b, { row = true })
+	local tail = UI.box(f, { pad = { 14, 8, 14, 11 }, gap = 7 })
+	tail.AnchorPoint, tail.Position = Vector2.new(0, 1), UDim2.fromScale(0, 1)
+	local acts = UI.box(tail, { row = true })
 	UI.button(acts, "See it on the car", function()
 		setMode({ locate = not mode.locate })
 		select(S.selected)
@@ -328,11 +375,11 @@ function drawCard()
 		drawCard()
 	end, { small = true, on = mode.tour })
 	if mode.tour then
-		local t = new("Frame", { BackgroundColor3 = C.line, Size = UDim2.new(1, 0, 0, 2), LayoutOrder = UI.order(b), Parent = b })
+		local t = new("Frame", { BackgroundColor3 = C.line, Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -low), Parent = f })
 		local i = new("Frame", { BackgroundColor3 = C.scarlet, Size = UDim2.fromScale(0, 1), Parent = t })
 		UI.tween(i, readTime(p.id), { Size = UDim2.fromScale(1, 1) }, Enum.EasingStyle.Linear)
 	end
-	local foot = UI.box(b, { row = true, gap = 9 })
+	local foot = UI.box(tail, { row = true, gap = 9 })
 	UI.button(foot, "Previous", function()
 		step(-1)
 	end, { small = true })
@@ -366,7 +413,7 @@ local function explorer(body, p)
 	local rows = {}
 	local function paint()
 		for id, r in rows do
-			local on, hot = S.selected == id, S.hover == id
+			local on, hot = S.selected == id, S.hover == id and not asking()
 			r.BackgroundTransparency = if on or hot then 0 else 1
 			r.BackgroundColor3 = if on then C.pick else C.raise
 			r.Name_.TextColor3 = if on then C.white else C.ink
@@ -391,25 +438,25 @@ local function explorer(body, p)
 				new("TextLabel", {
 					Name = "Name_",
 					Text = q.label,
-					TextSize = 15,
+					TextSize = if other and #q.label > 24 then 13 else 15, -- beside the team's letters there is less room
 					FontFace = F.text,
 					TextColor3 = C.ink,
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextTruncate = Enum.TextTruncate.AtEnd,
-					Size = UDim2.new(1, if other then -100 else -22, 1, 0),
+					Size = UDim2.new(1, if other then -48 else -22, 1, 0),
 					Position = px(14, 0),
 					Parent = b,
 				})
 				if other then
 					new("TextLabel", {
-						Text = Teams[r.team].name,
-						TextSize = 13.5,
+						Text = Teams[r.team].short,
+						TextSize = 13,
 						FontFace = F.text,
 						TextColor3 = L.accent(r.team),
 						TextXAlignment = Enum.TextXAlignment.Right,
 						TextTruncate = Enum.TextTruncate.AtEnd,
-						Size = px(80, 25),
-						Position = UDim2.new(1, -90, 0, 0),
+						Size = px(30, 25),
+						Position = UDim2.new(1, -38, 0, 0),
 						Parent = b,
 					})
 				end
@@ -418,10 +465,16 @@ local function explorer(body, p)
 					if mode.quiz then
 						setMode({})
 					end
-					select(if S.selected == q.id then nil else q.id)
+					if S.selected == q.id then
+						clear()
+					else
+						select(q.id)
+					end
 				end)
 				b.MouseEnter:Connect(function()
-					Store.set({ hover = q.id })
+					if not asking() then
+						Store.set({ hover = q.id })
+					end
 				end)
 				b.MouseLeave:Connect(function()
 					if S.hover == q.id then
@@ -463,7 +516,11 @@ local function overview(body)
 	local cfg = Store.active()
 	local f = Store.figures(cfg)
 	local s = UI.section(body, cfg.name)
-	UI.text(s, if cfg.notes ~= "" then cfg.notes else "Click the car to take it apart, then click any part to see what it is for.", { color = C.ink2 })
+	UI.text(
+		s,
+		if cfg.notes ~= "" then cfg.notes else UI.words("Click the car to take it apart, then click any part to see what it is for."),
+		{ color = C.ink2 }
+	)
 	-- parts that are the same as the rest of the car are not listed one by one
 	local main = cfg.parts.engine_cover.team
 	local rows = {}
@@ -521,9 +578,7 @@ local function inspector(body, p)
 	local dyn = 0.5 * 1.2 * (250 / 3.6) ^ 2
 	local s = UI.section(body, q.label, {
 		right = function(x)
-			UI.button(x, "Clear", function()
-				select(nil)
-			end, { small = true })
+			UI.button(x, "Clear", clear, { small = true })
 		end,
 	})
 	UI.text(s, q.about, { color = C.ink2 })
@@ -570,10 +625,10 @@ local function inspector(body, p)
 			})
 		end
 		if #comps > 0 then
-			table.insert(rows, { "Downforce", string.format("%.2f kN", l * dyn / 1000) })
-			table.insert(rows, { "Share of car downforce", string.format("%.1f %%", l / f.corner.l * 100) })
+			table.insert(rows, { "Downforce", `{UI.num(l * dyn / 1000, 2)} kN` })
+			table.insert(rows, { "Share of car downforce", `{UI.num(l / f.corner.l * 100, 1)} %` })
 			table.insert(rows, { "Drag", string.format("%.0f N", math.max(0, d * dyn)) })
-			table.insert(rows, { "Share of car drag", string.format("%.1f %%", d / f.corner.d * 100) })
+			table.insert(rows, { "Share of car drag", string.format("%.1f %%", math.max(0, d / f.corner.d * 100)) })
 			table.insert(rows, { "Uncertainty, one sigma", string.format("±%.0f %%", sig * 100) })
 		end
 		local k = UI.section(body, "Contribution at 250 km/h", { prov = "calculated" })
@@ -635,7 +690,7 @@ local function figures(body)
 		{
 			"Coolant",
 			if x then string.format("%.0f", x.coolant) else "--",
-			"C",
+			"°C",
 			D(x and x.coolant, y and y.coolant),
 			"down",
 		},
@@ -650,7 +705,7 @@ local function figures(body)
 		bad = true
 		UI.text(
 			s,
-			string.format("Coolant passes 118 C, so engine power falls by %.1f %%. Open the cooling exits or fit a larger inlet.", (1 - x.derate) * 100),
+			string.format("Coolant passes 118 °C, so engine power falls by %.1f %%. Open the cooling exits or fit a larger inlet.", (1 - x.derate) * 100),
 			{ color = C.amber }
 		)
 	end
@@ -694,7 +749,7 @@ local function compare(body)
 	}
 	local rows = {}
 	local function n(v, k, lap)
-		return if not v or v ~= v then "--" elseif lap then UI.lapText(v) else string.format(`%.{k}f`, v)
+		return if not v or v ~= v then "--" elseif lap then UI.lapText(v) else UI.num(v, k)
 	end
 	for _, q in list do
 		local d = (q[2] or nan) - (q[3] or nan)
@@ -721,8 +776,8 @@ local function compare(body)
 		local d = Params.PARAM[k]
 		table.insert(rows, {
 			d.label,
-			string.format("%.2f", a.setup[k]),
-			string.format("%.2f", b.setup[k]),
+			UI.num(a.setup[k], 2),
+			UI.num(b.setup[k], 2),
 			`{UI.signed(a.setup[k] - b.setup[k], 2)} {d.unit}`,
 		})
 	end
@@ -748,29 +803,22 @@ local function hud(view)
 	buttons = {}
 	local function toggle(key, label, tip, fn)
 		buttons[key] = UI.button(bar, label, function()
-			Store.set({ [key] = not S[key] })
 			if fn then
-				fn(S[key])
+				fn(not S[key])
+			else
+				Store.set({ [key] = not S[key] })
 			end
 		end, { small = true, quiet = true, on = S[key] })
 		UI.tip(buttons[key].gui, tip)
 	end
 	toggle("underfloor", "Underfloor", "Look at the car from below", function(on)
-		Rig.floor(not on)
+		Store.set({ underfloor = on })
 		local v = if on then VIEWS.under else VIEWS.hero
 		Stage.look(v[1], v[2], { floor = not on, long = true, near = 0.9 })
 	end)
 	toggle("xray", "X-ray", "See through the bodywork")
 	toggle("bounce", "Suspension", "Move the car on its springs")
-	toggle("compare", "Side by side", "Show the comparison car next to this one", function(on)
-		if on then
-			Store.set({ explode = 0, selected = false })
-			setMode({})
-			drawCard()
-		end
-		local v = if on then VIEWS.compare else VIEWS.hero
-		Stage.look(v[1], v[2], { long = true, near = 0.9 })
-	end)
+	toggle("compare", "Side by side", "Show the comparison car next to this one", sideBySide)
 	local aero = UI.select(
 		bar,
 		{ { "n", "Corner mode" }, { "s", "Straight mode" }, { "c", "Opening and closing" } },
@@ -794,6 +842,7 @@ local function hud(view)
 	})
 	UI.list(foot, 8, true, nil, Enum.VerticalAlignment.Bottom)
 	local spreadTag = L.tag(foot, { at = UDim2.new(), width = 206, padY = 3 })
+	spreadHost = spreadTag
 	local sl = UI.slider(spreadTag, {
 		label = "Spread of the parts",
 		min = 0,
@@ -801,11 +850,21 @@ local function hud(view)
 		unit = "%",
 		value = S.explode * 100,
 		onChange = function(v)
-			Store.set({ explode = v / 100, compare = if v > 0 then false else S.compare })
+			Store.set({
+				explode = v / 100,
+				compare = if v > 0 then false else S.compare,
+				underfloor = if v > 0 then false else S.underfloor,
+			})
 			if v == 0 then
 				setMode({})
 			end
 			drawCard()
+		end,
+		-- the parts leave the picture unless the camera steps back with them
+		onDone = function()
+			if S.explode > 0 and not S.selected then
+				spread()
+			end
 		end,
 	})
 	local name = L.tag(foot, { at = UDim2.new() })
@@ -831,10 +890,10 @@ local function hud(view)
 			b:set({ on = S[k] })
 		end
 		sl:set(S.explode * 100)
-		local id = S.hover or S.selected
+		local id = not asking() and (S.hover or S.selected)
 		name.Visible = (id and not (S.explode > 0 and S.selected)) or S.compare
 		if S.compare then
-			nameText.Text = `<b>{Store.active().name}</b> near side. Far side: {Store.other().name}`
+			nameText.Text = `<b>{UI.plain(Store.active().name)}</b> near side. Far side: {UI.plain(Store.other().name)}`
 		elseif id then
 			local c = PART[id].category
 			local r = c and Store.active().parts[c]
@@ -855,6 +914,9 @@ local function hud(view)
 			"configs",
 		}, paint),
 		Store.on({ "selected" }, drawCard),
+		Store.on({ "underfloor" }, function()
+			Rig.floor(not S.underfloor)
+		end),
 	}
 	Garage.stop = function()
 		for _, f in stops do
@@ -887,8 +949,8 @@ App.add({
 		if S.explode > 0 then
 			spread()
 		else
-			local v = if S.compare then VIEWS.compare else VIEWS.hero
-			Stage.look(v[1], v[2], { now = true, long = true, near = 0.9 })
+			local v = if S.compare then VIEWS.compare elseif S.underfloor then VIEWS.under else VIEWS.hero
+			Stage.look(v[1], v[2], { now = true, long = true, near = 0.9, floor = not S.underfloor })
 		end
 		Rig.floor(not S.underfloor)
 		Stage.onClick = function(ray)
@@ -900,8 +962,12 @@ App.add({
 			elseif mode.quiz then
 				answer(id)
 			elseif S.explode > 0 then
+				local toured = mode.tour
 				mode.tour = false
 				select(id)
+				if toured then
+					drawCard() -- the same part may be clicked, and its card still says that a tour is running
+				end
 			elseif id and not S.xray and not S.compare then
 				Garage.takeApart(true)
 			else
@@ -916,7 +982,7 @@ App.add({
 			if hoverLabel and hoverLabel.Parent then
 				hoverLabel.Visible = id and not mode.quiz and not (S.explode > 0 and id == S.selected) or false
 				if hoverLabel.Visible then
-					hoverLabel.Text = if S.explode > 0 then PART[id].label else "Click to take the car apart"
+					hoverLabel.Text = if S.explode > 0 or S.xray or S.compare then PART[id].label else UI.words("Click to take the car apart")
 					local v = Stage.view
 					hoverLabel.Position = px((at.X - v.x0) / UI.scale + 14, (at.Y - v.y0) / UI.scale - 26)
 				end
@@ -951,9 +1017,9 @@ App.add({
 		elseif k == Enum.KeyCode.X then
 			Store.set({ xray = not S.xray })
 		elseif k == Enum.KeyCode.K then
-			Store.set({ compare = not S.compare })
-		elseif k == Enum.KeyCode.Backspace and S.selected then
-			select(nil)
+			sideBySide(not S.compare)
+		elseif k == Enum.KeyCode.Backspace and S.selected and not mode.quiz then
+			clear()
 		end
 	end,
 })

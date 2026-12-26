@@ -170,8 +170,8 @@ local function inside(p)
 	local v = Stage.view
 	return p.X >= v.x0 and p.X <= v.x1 and p.Y >= v.y0 and p.Y <= v.y1
 end
-local inset = GuiService:GetGuiInset()
 local function at(input)
+	local inset = GuiService:GetGuiInset()
 	-- pointer positions leave out the bar at the top of the window
 	return Vector2.new(input.Position.X, input.Position.Y + inset.Y)
 end
@@ -272,8 +272,15 @@ UserInputService.InputChanged:Connect(function(input, taken)
 end)
 UserInputService.InputEnded:Connect(function(input)
 	touches[input] = nil
-	if not next(touches) then
-		pinch = nil
+	if pinch then
+		-- the finger that stays goes on from where it is
+		pinch, press = nil, nil
+		local rest, p = next(touches)
+		if rest then
+			press = { input = rest, from = p, pan = false, far = 99 }
+			last = p
+		end
+		return
 	end
 	if press and press.input == input then
 		local p = press
@@ -313,6 +320,11 @@ RunService:BindToRenderStep("AeroCamera", Enum.RenderPriority.Camera.Value, func
 		spinPitch *= k
 		orbit.yaw += spinYaw * dt * 40
 		orbit.pitch += spinPitch * dt * 40
+	else
+		-- a view that is held still before it is let go stays where it is
+		local k = math.exp(-dt * 14)
+		spinYaw *= k
+		spinPitch *= k
 	end
 	orbit.pitch = math.clamp(orbit.pitch, if orbit.floor then 0.01 else -1.5, 1.53)
 	shift += (wantShift - shift) * (1 - math.exp(-dt * 6))
@@ -392,6 +404,7 @@ function Stage.light(mood: string)
 		bloom.Intensity, bloom.Threshold = 0.15, 2
 	elseif mood == "night" then
 		Lighting.ClockTime, Lighting.GeographicLatitude = 22, 20
+		Lighting.ShadowSoftness = 0.2
 		-- strong even light stands for the floodlights; the ground away from the road is already painted darker (see Track)
 		Lighting.Brightness = 3
 		Lighting.Ambient, Lighting.OutdoorAmbient = Color3.fromRGB(190, 194, 204), Color3.fromRGB(190, 194, 204)
@@ -442,7 +455,4 @@ function Stage.block(parent, size, cf, color, o)
 	return p
 end
 
-UI.resized:Connect(function()
-	inset = GuiService:GetGuiInset()
-end)
 return Stage

@@ -197,7 +197,7 @@ function L.partPicker(parent, cat)
 			end
 		end)
 		new("TextLabel", {
-			Text = Teams[t].name,
+			Text = if t == "redbull" then "Red Bull" else Teams[t].name, -- the full name does not fit a third of the panel
 			TextSize = 14,
 			FontFace = F.head,
 			TextColor3 = if on then C.white else C.ink2,
@@ -349,6 +349,10 @@ function L.transport(parent, p, o)
 	return f
 end
 
+--- How wide the player may be in a row that needs `rest` for other things.
+function L.span(rest)
+	return math.clamp(L.wide() - 16 - rest, 240, 390)
+end
 --- A small dark label over the 3D view.
 function L.tag(parent, o)
 	local f = new("Frame", {
@@ -409,7 +413,7 @@ function L.cars(a, b)
 end
 --- The line above a set of charts.
 function L.head(body, text, right, width)
-	width = width or 230
+	width = if right then width or 230 else 0
 	local bar = new("Frame", { Size = UDim2.new(1, -20, 0, 30), Position = px(10, 0), Parent = body })
 	new("TextLabel", {
 		Text = text,
@@ -417,6 +421,8 @@ function L.head(body, text, right, width)
 		FontFace = F.text,
 		TextColor3 = C.ink3,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
+		LineHeight = 0.9,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Size = UDim2.new(1, -width, 1, 0),
 		Parent = bar,
@@ -430,14 +436,14 @@ function L.head(body, text, right, width)
 	return bar
 end
 function L.waiting(body, text)
-	return new("TextLabel", {
+	return UI.middle(new("TextLabel", {
 		Text = text or "Calculating",
 		TextSize = 15,
 		FontFace = F.text,
 		TextColor3 = C.ink3,
 		Size = UDim2.fromScale(1, 1),
 		Parent = body,
-	})
+	}))
 end
 --- Works something out in small steps, then draws it if the panel is still there.
 function L.later(body, p, work, draw)

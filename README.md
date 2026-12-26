@@ -34,12 +34,12 @@ In a published game, "Allow Mesh / Image APIs" has to be on in Experience Settin
 | Steer | A and D, or arrows | left stick |
 | Throttle and brake | W and S, or arrows | triggers |
 | Boost | Shift | A |
-| Gears | Q and E | LB and RB |
+| Gears, when they are not automatic | Q and E | LB and RB |
 | Camera | C | Y |
 | Look back | B | X |
-| Back on the road | R | Back |
+| Back on the road | R | D-pad down |
 | Sound | M | |
-| Pause | P | Start |
+| Pause | P | D-pad up |
 
 Touch screens get buttons. Escape opens Roblox's own menu, so it cannot pause the drive.
 

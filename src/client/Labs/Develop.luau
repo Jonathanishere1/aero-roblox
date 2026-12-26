@@ -26,14 +26,15 @@ local S, R = Store.S, Develop.run
 local GOALS, METHODS, PARAM = Develop.GOALS, Develop.METHODS, Params.PARAM
 local SER, OTHER = Chart.SER, Chart.OTHER
 local signed, lapText = UI.signed, UI.lapText
-local function fmt(v, d)
-	return string.format(`%.{d or 0}f`, v)
-end
+local fmt = UI.num
 local function thousands(n)
 	return (string.gsub(tostring(n), "^(%d+)(%d%d%d)$", "%1,%2"))
 end
 local function partName(k)
 	return Describe.CATEGORY_LABEL[k] or k
+end
+local function gp(id)
+	return Circuits.CIRCUIT[id] and Circuits.CIRCUIT[id].gp or id
 end
 local function tone(v, small)
 	return if math.abs(v) < small then C.ink3 elseif v < 0 then C.green else C.bad
@@ -202,6 +203,7 @@ local function empty(body, p, text, label, fn, kind)
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Parent = body,
 	})
+	UI.middle(f)
 	UI.list(f, 10, false, Enum.HorizontalAlignment.Center)
 	local t = UI.text(f, text, { size = 15, color = C.ink2 })
 	t.TextXAlignment = Enum.TextXAlignment.Center
@@ -644,7 +646,7 @@ local function progress(body, p)
 		empty(
 			body,
 			p,
-			`Choose a goal on the left and start a search.\nEvery car it tries is simulated at the {Develop.place(S.circuit)} Grand Prix by the same lap model as the rest of AERO.`
+			`Choose a goal on the left and start a search.\nEvery car it tries is simulated at the {gp(S.circuit)} by the same lap model as the rest of AERO.`
 		)
 		p.on({ "devRun" }, function()
 			if #R.hist > 0 then
@@ -870,7 +872,7 @@ local function progress(body, p)
 		return `{title(c)}\n{string.split(gx.axis, ",")[1]} {fmt(gx.show(c.m, R.base), gx.dp)}\n{string.split(gy.axis, ",")[1]} {fmt(
 			gy.show(c.m, R.base),
 			gy.dp
-		)}\nClick to inspect it`
+		)}\n{UI.words("Click")} to inspect it`
 	end
 	o.pick = function(s, i)
 		if S.devBusy ~= "search" then
@@ -910,7 +912,7 @@ local function ranking(body, p)
 			bar,
 			{
 				{ "best", `Best for {string.lower(g.label)}` },
-				{ "front", `Trade-off curve, {#R.front} cars` },
+				{ "front", `Trade-off curve, {#R.front} car{if #R.front == 1 then "" else "s"}` },
 			},
 			list,
 			function(v)
@@ -1111,9 +1113,9 @@ local function diagnosis(body, p)
 			)} %.`
 		)
 		if a.derate < 0.998 then
-			say(`Coolant reaches {fmt(a.coolant)} C and the engine loses {fmt((1 - a.derate) * 100, 1)} % of its power.`, true)
+			say(`Coolant reaches {fmt(a.coolant)} °C and the engine loses {fmt((1 - a.derate) * 100, 1)} % of its power.`, true)
 		elseif a.coolant < 108 then
-			say(`Coolant peaks at {fmt(a.coolant)} C, so the cooling opening could be smaller.`)
+			say(`Coolant peaks at {fmt(a.coolant)} °C, so the cooling opening could be smaller.`)
 		end
 	end
 	if V.heave > 0.34 and V.heave <= 0.42 then
@@ -1127,12 +1129,13 @@ local function diagnosis(body, p)
 		empty(cells[3], p, "Sensitivity of every result to every setting")
 		return
 	end
-	local best, seen, better = {}, {}, 0
+	local best, seen, better, tried = {}, {}, 0, 0
 	local sorted = table.clone(d.trials)
 	table.sort(sorted, function(x, y)
 		return x.dt < y.dt
 	end)
 	for _, t in sorted do
+		tried += if t.same then 0 else 1
 		if t.dt < -0.0015 then
 			better += 1
 			if not seen[t.kind .. t.label] and #best < 14 then
@@ -1144,7 +1147,7 @@ local function diagnosis(body, p)
 	if not stale then
 		UI.note(
 			s,
-			`{#d.trials} single changes were simulated at the {Develop.place(S.circuit)} Grand Prix. {if better > 0
+			`{tried} single changes were simulated at the {gp(S.circuit)}. {if better > 0
 				then `{better} made the car faster.`
 				else "None made the car faster, so gains need several changes at once. Use a search."}`
 		)
@@ -1165,7 +1168,7 @@ local function diagnosis(body, p)
 			room,
 			{
 				{ "Best changes", 1.35, true },
-				{ if stale then "" else "Click to apply", 1.45, true },
+				{ if stale then "" else UI.words("Click to apply"), 1.45, true },
 				{ "Lap, s", 0.8 },
 			},
 			rows,
@@ -1244,7 +1247,7 @@ local function calendar(body, p)
 	local bar = new("Frame", { Size = UDim2.new(1, -20, 0, 32), Position = px(10, 0), Parent = body })
 	UI.list(bar, 9, true, nil, Enum.VerticalAlignment.Center)
 	local b = UI.button(bar, "Run again", Develop.everywhere, { small = true })
-	UI.text(bar, "Gap to the quickest, s. Click a circuit to search for its fastest car.", { size = 14, color = C.ink3, wrap = false })
+	UI.rest(bar, UI.words("Gap to the quickest, s. Click a circuit to search for its fastest car."))
 	UI.prov(bar, "calculated")
 	local function able()
 		b:set({
@@ -1356,10 +1359,7 @@ local function risk(body, p)
 	status()
 	p.on({ "devBusy", "devProgress" }, status)
 	local A, B = Store.active(), Store.other()
-	UI.note(
-		s,
-		`{A.name}{if A.id ~= B.id then ` against {B.name}` else ""} at the {Develop.place(S.circuit)} Grand Prix. Both cars meet exactly the same conditions.`
-	)
+	UI.note(s, `{A.name}{if A.id ~= B.id then ` against {B.name}` else ""} at the {gp(S.circuit)}. Both cars meet exactly the same conditions.`)
 	local mc = Develop.mc
 	if not mc then
 		L.waiting(cells[2], "No run yet")
@@ -1391,7 +1391,7 @@ local function risk(body, p)
 	end
 	local x, y = count(mc.a.times)
 	table.insert(series, { name = mc.an, x = x, y = y, kind = "bars", color = SER[1], alpha = 0.72, size = thin })
-	L.chart(cells[2], `Share of laps, {Develop.place(mc.circuit)} Grand Prix, %`, {
+	L.chart(cells[2], `Share of laps, {gp(mc.circuit)}, %`, {
 		x = { label = "Lap time, s", min = lo, max = hi },
 		y = { min = 0 },
 		series = series,
@@ -1604,11 +1604,11 @@ App.add({
 	right = { { title = "Selected car", build = explain } },
 	bottom = {
 		{ title = "Progress and trade-offs", build = progress, flush = true },
-		{ title = "Ranking", least = 860, build = ranking, flush = true },
-		{ title = "Diagnosis", least = 800, build = diagnosis, flush = true },
-		{ title = "Every circuit", least = 800, build = calendar, flush = true },
-		{ title = "Uncertainty", least = 860, build = risk, flush = true },
-		{ title = "Correlation", least = 800, build = correlation, flush = true },
+		{ title = "Ranking", least = 740, build = ranking, flush = true },
+		{ title = "Diagnosis", least = 740, build = diagnosis, flush = true },
+		{ title = "Every circuit", least = 740, build = calendar, flush = true },
+		{ title = "Uncertainty", least = 740, build = risk, flush = true },
+		{ title = "Correlation", least = 740, build = correlation, flush = true },
 	},
 	enter = function()
 		local c = Develop.shown()

@@ -33,7 +33,8 @@ Chart.nice, Chart.short = nice, short
 -- a value with about three figures
 local function figure(v)
 	local a = math.abs(v)
-	return string.format(if a >= 100 then "%.0f" elseif a >= 10 then "%.1f" elseif a >= 1 then "%.2f" else "%.3f", v)
+	local s = string.format(if a >= 100 then "%.0f" elseif a >= 10 then "%.1f" elseif a >= 1 then "%.2f" else "%.3f", v)
+	return if tonumber(s) == 0 then (string.gsub(s, "^%-", "")) else (string.gsub(s, "^%-", "\u{2212}"))
 end
 Chart.figure = figure
 -- the height of a line at x, read between its points; nil outside them
@@ -59,7 +60,7 @@ local function level(q, x)
 end
 Chart.level = level
 
---[[ spec: height, x = { min, max, label, format }, y = { min, max, label, zero, format }, right = { … } for a second scale,
+--[[ spec: height, x = { min, max, label, format }, y = { min, max, label, zero, format, flip when the values were turned over }, right = { … } for a second scale,
 	series = { { name, x, y, color, kind = "line" | "area" | "dots" | "bars" | "step", width, alpha, right, size } … },
 	bands = { { from, to, color, alpha } }, lines = { { x or y, text, color } }, legend = false to hide it,
 	seek = function(x) when pressed or dragged, read = function(x) → text, pick = function(series, i) for dots, before/after = function(canvas, X, Y) ]]
@@ -330,7 +331,9 @@ function Chart:draw()
 			if x >= b.x0 and x <= b.x1 then
 				g:line(x, b.y0, x, b.y1, q.color or C.line2, 1)
 				if q.text then
-					g:text(q.text, x + 3, b.y0 + 6, "left", q.color or C.ink3, 12)
+					-- the figures read at this line stand on its right
+					local left = q.read and x - 40 > b.x0
+					g:text(q.text, if left then x - 4 else x + 3, b.y0 + 6, if left then "right" else "left", q.color or C.ink3, 12)
 				end
 			end
 		else
@@ -413,7 +416,14 @@ function Chart:draw()
 				local color = if type(q.color) == "function" then C.ink else q.color or SER[(k - 1) % #SER + 1]
 				local up = y - sign * 10
 				g:dot(x, y, 2.6, color, 1)
-				g:text(figure(q.y[at]), math.clamp(x, b.x0 + 16, b.x1 - 16), if up < b.y0 + 4 or up > b.y1 - 4 then y + sign * 10 else up, "center", C.ink, 12)
+				g:text(
+					figure(q.y[at]),
+					math.clamp(x, b.x0 + 16, math.max(b.x0 + 16, b.x1 - 16)),
+					if up < b.y0 + 4 or up > b.y1 - 4 then y + sign * 10 else up,
+					"center",
+					C.ink,
+					12
+				)
 			end
 		end
 	end
@@ -562,8 +572,8 @@ function Chart:hover(x, y)
 			if s.name and #s.x > 0 and s.kind ~= "dots" then
 				local i = find(s.x, v)
 				local color = if type(s.color) == "function" then C.ink else s.color or SER[(k - 1) % #SER + 1]
-				local val = s.y[i]
-				table.insert(out, `<font color="{hex(color)}">{s.name}</font> {figure(val)}`)
+				local val = if spec.y and spec.y.flip then -s.y[i] else s.y[i]
+				table.insert(out, `<font color="{hex(color)}">{UI.plain(s.name)}</font> {if val == val then figure(val) else "no value"}`)
 			end
 		end
 		text = if #out > 0 then table.concat(out, "\n") else nil

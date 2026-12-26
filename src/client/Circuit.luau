@@ -29,6 +29,7 @@ function Circuit.wetOf(w)
 	return if w > 0.45 then 0.65 elseif w > 0.1 then 0.3 else 0
 end
 local job = 0
+local building -- what is being built: { id, wet, job, tell }
 --- Makes sure the chosen circuit is built for the chosen weather. progress(share). Returns the track, or nil when another was asked for.
 function Circuit.load(progress)
 	local id, wet = S.circuit, Circuit.wetOf(S.cond.wetness)
@@ -36,8 +37,21 @@ function Circuit.load(progress)
 	if t and t.file.id == id and t.wet == wet then
 		return t
 	end
+	if building and building.job == job and building.id == id and building.wet == wet then
+		-- the same one is being built for an earlier request, so this one waits for it
+		local b = building
+		b.tell = progress or b.tell
+		while building == b and b.job == job do
+			task.wait()
+		end
+		t = Circuit.track
+		return if t and t.file.id == id and t.wet == wet then t else nil
+	end
 	job += 1
 	local mine = job
+	local b = { id = id, wet = wet, job = mine, tell = progress }
+	building = b
+	local half
 	if t then
 		Circuit.track = nil
 		Sky.drop(t)
@@ -46,12 +60,13 @@ function Circuit.load(progress)
 	Assets.eager = true
 	local ok, made = xpcall(function()
 		local file = Circuits.load(id)
-		return Track.new(file, wet, function(k)
+		return Track.new(file, wet, function(k, part)
+			half = part
 			if mine ~= job then
 				error("another circuit", 0)
 			end
-			if progress then
-				progress(k)
+			if b.tell then
+				b.tell(k)
 			end
 		end)
 	end, function(e)
@@ -60,13 +75,19 @@ function Circuit.load(progress)
 	if mine == job then
 		Assets.eager = false
 	end
+	if building == b then
+		building = nil
+	end
 	if mine ~= job then
-		if ok then
-			made:destroy()
+		if half then
+			half:destroy()
 		end
 		return nil
 	end
 	if not ok then
+		if half then
+			half:destroy()
+		end
 		warn("AERO circuit:", made)
 		UI.toast("The circuit could not be built.", true)
 		return nil
@@ -75,6 +96,7 @@ function Circuit.load(progress)
 	if Circuit.active then
 		made.model.Parent = Stage.world
 		Sky.show(made)
+		task.spawn(made.flood, made, true)
 	end
 	return made
 end
@@ -84,15 +106,18 @@ function Circuit.show()
 	if t then
 		t.model.Parent = Stage.world
 		Sky.show(t)
+		task.spawn(t.flood, t, true)
 	end
 end
 function Circuit.hide()
 	Circuit.active = false
 	Sky.hide()
 	job += 1
+	Assets.eager = false -- a circuit that was being built is given up
 	if Circuit.track then
 		Circuit.track.model.Parent = nil
 		Circuit.track.labels.Parent = nil
+		Circuit.track:flood(false)
 	end
 	for _, o in { Circuit.fx, Circuit.dash, Circuit.dot } do
 		o.Parent = nil
@@ -294,7 +319,8 @@ function Circuit.drawDash(car, q)
 	D.soc.Text = string.format("%.0f%%", q.soc / 4 * 100)
 	D.ers.Text = `{if q.ers < -2 then "recover" else "deploy"} {math.floor(math.abs(q.ers) + 0.5)} kW`
 	D.ers.TextColor3 = Color3.fromHex(if q.ers < -2 then "#5fd17c" else "#45d0f2")
-	D.time.Text = string.format("%d:%04.1f", q.t // 60, q.t % 60)
+	local tenths = math.floor(q.t * 10 + 0.5)
+	D.time.Text = string.format("%d:%04.1f", tenths // 600, tenths % 600 / 10)
 	D.mode.Text = if q.mode > 0.5 then "straight" else ""
 end
 

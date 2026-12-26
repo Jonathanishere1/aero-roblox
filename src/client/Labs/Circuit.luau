@@ -48,6 +48,46 @@ local function outline(id)
 	end
 	return shapes[id]
 end
+-- small letters without accents, so that "sao paulo" finds São Paulo
+local PLAIN = {
+	["á"] = "a",
+	["à"] = "a",
+	["â"] = "a",
+	["ã"] = "a",
+	["ä"] = "a",
+	["Á"] = "a",
+	["Ã"] = "a",
+	["ç"] = "c",
+	["Ç"] = "c",
+	["é"] = "e",
+	["è"] = "e",
+	["ê"] = "e",
+	["ë"] = "e",
+	["É"] = "e",
+	["í"] = "i",
+	["ì"] = "i",
+	["î"] = "i",
+	["ï"] = "i",
+	["Í"] = "i",
+	["ñ"] = "n",
+	["Ñ"] = "n",
+	["ó"] = "o",
+	["ò"] = "o",
+	["ô"] = "o",
+	["õ"] = "o",
+	["ö"] = "o",
+	["Ó"] = "o",
+	["Ö"] = "o",
+	["ú"] = "u",
+	["ù"] = "u",
+	["û"] = "u",
+	["ü"] = "u",
+	["Ú"] = "u",
+	["Ü"] = "u",
+}
+local function simple(text)
+	return string.lower((string.gsub(text, "[\xC2-\xF4][\x80-\xBF]*", PLAIN)))
+end
 local function list(body, p)
 	local query = ""
 	local head = UI.box(body, { pad = { 9, 9, 9, 4 } })
@@ -67,9 +107,12 @@ local function list(body, p)
 	})
 	UI.round(box)
 	UI.pad(box, 8, 0)
-	local rows = {}
+	local none = UI.section(body, nil)
+	UI.note(none, "No circuit has this name.")
+	local rows, groups = {}, {}
 	local function group(title, set, about)
 		local s = UI.section(body, title, { gap = 0 })
+		groups[s] = set
 		if about then
 			UI.note(s, about)
 		end
@@ -99,18 +142,18 @@ local function list(body, p)
 				TextColor3 = C.ink,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(1, -108, 0, 19),
+				Size = UDim2.new(1, -94, 0, 19),
 				Position = px(57, 2),
 				Parent = b,
 			})
 			new("TextLabel", {
 				Text = c.venue,
-				TextSize = 13,
+				TextSize = 12.5,
 				FontFace = F.text,
 				TextColor3 = C.ink3,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextTruncate = Enum.TextTruncate.AtEnd,
-				Size = UDim2.new(1, -108, 0, 16),
+				Size = UDim2.new(1, -57, 0, 16),
 				Position = px(57, 20),
 				Parent = b,
 			})
@@ -120,8 +163,8 @@ local function list(body, p)
 				FontFace = F.num,
 				TextColor3 = C.ink3,
 				TextXAlignment = Enum.TextXAlignment.Right,
-				Size = UDim2.new(0, 46, 1, 0),
-				Position = UDim2.new(1, -48, 0, 0),
+				Size = UDim2.new(0, 38, 0, 16),
+				Position = UDim2.new(1, -40, 0, 4),
 				Parent = b,
 			})
 			b.Activated:Connect(function()
@@ -132,7 +175,7 @@ local function list(body, p)
 					b.BackgroundTransparency = if on then 0.5 else 1
 				end
 			end)
-			rows[c.id] = { b, g.gui, name, string.lower(`{c.gp} {c.venue} {c.city or ""}`) }
+			rows[c.id] = { b, g.gui, name, simple(`{c.gp} {c.venue} {c.city or ""} {c.id}`) }
 			b.Destroying:Connect(function()
 				g:destroy()
 			end)
@@ -147,9 +190,20 @@ local function list(body, p)
 			r[2].ImageColor3 = if on then C.scarlet else C.ink3
 			r[1].Visible = query == "" or string.find(r[4], query, 1, true) ~= nil
 		end
+		-- a group without a match goes with its title
+		local any = false
+		for s, set in groups do
+			local some = false
+			for _, c in set do
+				some = some or rows[c.id][1].Visible
+			end
+			s.Visible = some
+			any = any or some
+		end
+		none.Visible = not any
 	end
 	box:GetPropertyChangedSignal("Text"):Connect(function()
-		query = string.lower(box.Text)
+		query = string.match(simple(box.Text), "^%s*(.-)%s*$")
 		paint()
 	end)
 	p.on({ "circuit" }, paint)
@@ -163,6 +217,13 @@ local function cond(patch)
 		c[k] = v
 	end
 	Store.set({ cond = c })
+end
+--- Changes a race lap from the replay into a lap of the player's own, with fresh tyres.
+local function own(patch)
+	if S.lapNote then
+		patch.lapNote, patch.tyre = false, false
+	end
+	Store.set(patch)
 end
 local function session(body, p)
 	local M, T = Circuits.CIRCUIT[S.circuit], Circuits.traitsOf(S.circuit)
@@ -191,25 +252,26 @@ local function session(body, p)
 			Parent = b,
 		})
 		b.Activated:Connect(function()
-			Store.set({ compound = c })
+			own({ compound = c })
 		end)
 		marks[c] = { b, t }
 	end
 	if M.compounds then
 		UI.note(s, `Pirelli brought {table.concat(M.compounds, ", ")} here.`)
 	end
-	local fuel = UI.slider(s, {
+	local load = {
 		label = "Fuel",
 		value = S.fuel,
 		min = 1,
 		max = 105,
 		step = 1,
 		unit = "kg",
-		def = if S.mode == "race" then 60 else 5,
+		def = Store.FUEL[S.mode],
 		onChange = function(v)
-			Store.set({ fuel = v })
+			own({ fuel = v })
 		end,
-	})
+	}
+	local fuel = UI.slider(s, load)
 	local w = UI.section(body, "Weather", { gap = 1 })
 	local sliders = {}
 	local function slide(key, label, k, lo, hi, step, unit, def)
@@ -229,12 +291,12 @@ local function session(body, p)
 			k,
 		}
 	end
-	slide("trackTemp", "Track temperature", 1, 10, 62, 1, "C", M.trackMax or 38)
-	slide("airTemp", "Air temperature", 1, 5, 44, 1, "C", M.airMax or 25)
+	slide("trackTemp", "Track temperature", 1, 10, 62, 1, "°C", M.trackMax or 38)
+	slide("airTemp", "Air temperature", 1, 5, 44, 1, "°C", M.airMax or 25)
 	slide("wetness", "Surface water", 100, 0, 100, 5, "%", 0)
 	slide("evolution", "Track grip", 100, 94, 104, 0.5, "%", 100)
 	slide("wind", "Wind", 1, 0, 15, 0.5, "m/s", 0)
-	slide("windDir", "Wind from", 1, 0, 359, 5, "deg", 0)
+	slide("windDir", "Wind from", 1, 0, 355, 5, "deg", 0)
 	local warn_ = UI.note(w, "", { color = C.amber })
 	local lap = UI.section(body, "Lap", { prov = "calculated" })
 	L.lapPicker(lap)
@@ -268,7 +330,8 @@ local function session(body, p)
 	local file = Circuits.load(S.circuit)
 	local st = file.stats
 	UI.kv(g, {
-		{ "Turns", #file.corners },
+		-- some corners carry a letter, such as 1A, and are not counted
+		{ "Turns", T.turns or tonumber(string.match(file.corners[#file.corners].n, "%d+")) },
 		{ "Longest straight", string.format("%.0f m", st.longest) },
 		{ "Elevation range", string.format("%.0f m", st.range) },
 		{ "Steepest gradient", string.format("%.1f %%", st.maxGrade * (if st.maxGrade < 1 then 100 else 1)) },
@@ -293,6 +356,7 @@ local function session(body, p)
 			m[1].BackgroundTransparency = if q == S.compound then 0 else 1
 			m[2].TextColor3 = if q == S.compound then C.white else C.ink3
 		end
+		load.def = Store.FUEL[S.mode]
 		fuel:set(S.fuel)
 		for key, q in sliders do
 			q[1]:set(S.cond[key] * q[2])
@@ -327,7 +391,7 @@ end
 
 -- ---- lap --------------------------------------------------------------------------------------------------------------------
 local function empty(body, text)
-	new("TextLabel", {
+	UI.middle(new("TextLabel", {
 		Text = text,
 		TextSize = 16,
 		FontFace = F.text,
@@ -336,7 +400,7 @@ local function empty(body, text)
 		Size = UDim2.new(1, -40, 1, 0),
 		Position = px(20, 0),
 		Parent = body,
-	})
+	}))
 end
 --- Side by side columns that fill a flush tab. shares: list of widths. Returns their frames (scrolling).
 local function split(body, shares)
@@ -446,7 +510,7 @@ local function lap(body, p)
 	end, 2, "%", true)
 	row("Hottest brake", function(r)
 		return r.brakeMax
-	end, 0, "C", true)
+	end, 0, "°C", true)
 	UI.table(
 		c1,
 		if same
@@ -464,7 +528,7 @@ local function lap(body, p)
 			a.share[i],
 			if same
 				then string.format("%.0f %%", a.share[i] * 100)
-				elseif tight then string.format("%.0f%% %s", a.share[i] * 100, d)
+				elseif tight then string.format("%.0f %% %s", a.share[i] * 100, d)
 				else string.format("%.0f %%  %s", a.share[i] * 100, d)
 		)
 	end
@@ -522,19 +586,21 @@ local function corners(body, p)
 	end
 	local rows, at = {}, {}
 	for k, q in file.corners do
-		local i = ix(q.s)
-		for j = ix(q.s - 40), ix(q.s + 40) do
-			if c.v[j] < c.v[i] then
-				i = j
-			end
-		end
-		at[k] = c.s[i]
 		local d
 		for _, x in S.corners do
 			if q.s >= x.from and q.s < x.to then
 				d = x
 			end
 		end
+		-- the lowest speed on the same stretch as in Telemetry (Compare.cornerDeltas), so that both labs give one figure
+		local i, near = ix(q.s), math.max(4, math.floor(45 / file.length * n + 0.5))
+		local first = math.max(if d then ix(d.from) else 1, i - near)
+		for j = first, math.min(if d then ix(d.to) else n, i + near) - 1 do
+			if c.v[j] < c.v[i] then
+				i = j
+			end
+		end
+		at[k] = c.s[i]
 		rows[k] = {
 			`{q.n}{if q.name then ` {q.name}` else ""}`,
 			string.format("%.0f", q.s),
@@ -680,7 +746,11 @@ local function planPanel(f, p)
 		})
 		UI.stroke(t, C.line2)
 		t.FocusLost:Connect(function()
-			change({ lap = math.clamp(math.floor(tonumber(t.Text) or q.lap), 1, plan.laps - 1) })
+			local lap = math.clamp(math.floor(tonumber(t.Text) or q.lap), 1, plan.laps - 1)
+			t.Text = tostring(lap)
+			if lap ~= q.lap then
+				change({ lap = lap })
+			end
 		end)
 		UI.select(b, options, q.compound, function(v)
 			change({ compound = v })
@@ -718,26 +788,12 @@ local function planPanel(f, p)
 					table.insert(stops, q)
 				end
 			end
-			RaceSim.setPlan({ laps = v, stops = stops })
+			RaceSim.setPlan({ laps = v, stops = stops, weather = RaceSim.rain(#plan.weather, v) })
 		end,
 	})
-	local N = plan.laps
-	local function at(k)
-		return math.floor(N * k + 0.5)
-	end
 	UI.text(s, "Rain", { size = 14.5, color = C.ink2 })
 	UI.seg(s, { { 0, "None" }, { 4, "Shower" }, { 2, "Wet finish" } }, #plan.weather, function(v)
-		RaceSim.setPlan({
-			weather = if v == 0
-				then {}
-				elseif v == 4 then {
-					{ lap = at(0.35), wetness = 0 },
-					{ lap = at(0.42), wetness = 0.5 },
-					{ lap = at(0.62), wetness = 0.5 },
-					{ lap = at(0.75), wetness = 0 },
-				}
-				else { { lap = at(0.55), wetness = 0 }, { lap = at(0.65), wetness = 0.7 } },
-		})
+		RaceSim.setPlan({ weather = RaceSim.rain(v, S.race.plan.laps) })
 	end, { width = "fill" })
 	UI.slider(s, {
 		label = "Random seed",
@@ -779,7 +835,7 @@ local function raceChart(f, p)
 		return
 	end
 	local same = a == b
-	local act, cmp = Store.active(), Store.other()
+	local act, cmp = r.names[1], r.names[2]
 	if same and sub == "gap" then
 		sub = "time"
 	end
@@ -818,11 +874,11 @@ local function raceChart(f, p)
 	end
 	if sub == "time" then
 		if not same then
-			add(cmp.name, b, function(l)
+			add(cmp, b, function(l)
 				return l.time
 			end, Chart.OTHER, true)
 		end
-		add(act.name, a, function(l)
+		add(act, a, function(l)
 			return l.time
 		end, SER[1], true)
 		y = { label = "Lap time, s" }
@@ -851,7 +907,7 @@ local function raceChart(f, p)
 		add("Rear", a, function(l)
 			return l.tR
 		end, SER[2])
-		y = { label = "Tyre surface at the line, C" }
+		y = { label = "Tyre surface at the line, °C" }
 	end
 	local lines = {}
 	for i, l in a.laps do
@@ -935,7 +991,7 @@ local function race(body, p)
 		end, { small = true, go = true })
 		UI.note(s, "Uses that lap's fuel, tyre wear and water.")
 	end
-	local seen = {}
+	local seen, waiting = {}, false
 	local function paint()
 		local r = S.race
 		run:set({ text = if r.busy == "race" then "Running" else "Run race", enabled = not r.busy })
@@ -947,20 +1003,41 @@ local function race(body, p)
 			key ..= `|{q.lap}{q.compound}`
 		end
 		if seen.key ~= key or seen.options ~= r.options or seen.rain ~= #r.plan.weather or seen.start ~= r.plan.start then
-			if not UI.isDragging() then
+			if UI.isDragging() then
+				-- the slider in hand stays; the list is made anew when it is let go
+				if not waiting then
+					waiting = true
+					task.spawn(function()
+						while UI.isDragging() do
+							task.wait()
+						end
+						waiting = false
+						if p.alive() then
+							paint()
+						end
+					end)
+				end
+			else
 				seen.key, seen.options, seen.rain, seen.start = key, r.options, #r.plan.weather, r.plan.start
 				UI.clear(left)
 				planPanel(left, p)
 			end
 		end
-		if seen.a ~= r.a or seen.b ~= r.b or not seen.drawn then
-			seen.a, seen.b, seen.drawn = r.a, r.b, true
+		local old = r.a ~= nil and r.ran ~= RaceSim.key()
+		if seen.a ~= r.a or seen.b ~= r.b or seen.error ~= r.error or not seen.drawn then
+			seen.a, seen.b, seen.error, seen.old, seen.drawn = r.a, r.b, r.error, old, true
 			UI.clear(mid)
 			raceChart(mid, p)
 			side()
+		elseif seen.old ~= old then
+			seen.old = old
+			UI.clear(mid)
+			raceChart(mid, p)
 		end
 	end
-	p.on({ "race" }, paint)
+	p.on({ "race", "configs", "activeId", "compareId", "cond" }, function()
+		paint()
+	end)
 	paint()
 end
 
@@ -974,10 +1051,10 @@ App.add({
 	bottomHeight = 262,
 	main = { Replay.tab, GForce.tab },
 	left = { { title = "Circuits", build = list } },
-	right = { { title = "Session", build = session, keys = { "circuit", "yours" } } },
+	right = { { title = "Session", build = session, keys = { "circuit", "yours", "activeId", "compareId", "configs" } } },
 	bottom = {
 		{ title = "Lap", build = lap, flush = true, keys = { "a", "b", "corners", "simError" } },
-		{ title = "Race distance", least = 820, build = race, flush = true, keys = { "circuit" } },
+		{ title = "Race distance", least = 780, build = race, flush = true, keys = { "circuit" } },
 		{ title = "Corners", least = 760, build = corners, keys = { "a", "corners" } },
 		{ title = "Circuit profile", build = profile, flush = true, keys = { "file", "a" } },
 	},

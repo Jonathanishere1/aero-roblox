@@ -102,6 +102,7 @@ while Rig.isLoading() or not Rig.car() do
 	end
 end
 first = false
+App.ready = true -- keys work from here on, not behind the opening screen
 Store.start()
 task.spawn(require(script.Save).start)
 print(string.format("AERO ready in %.1f s", os.clock() - t0))
@@ -113,6 +114,7 @@ for _, c in cover:GetDescendants() do
 		UI.tween(c, 0.35, { BackgroundTransparency = 1 })
 	end
 end
+App.place()
 task.delay(0.6, function()
 	cover:Destroy()
 end)

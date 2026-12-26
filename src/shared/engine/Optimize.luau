@@ -469,11 +469,14 @@ nsga2 = function(sp, start, budget, seed, NP)
 											return (if r.u() < 0.4 then r.int(sp.cats[k + 1]) else v)
 										end),
 									}
-									else { x = JS.map(start.x, function()
-										return r.u()
-									end), c = JS.map(sp.cats, function(n)
-										return r.int(n)
-									end) }
+									else {
+										x = JS.map(start.x, function()
+											return r.u()
+										end),
+										c = JS.map(sp.cats, function(n)
+											return r.int(n)
+										end),
+									}
 							)
 						end)
 					)
