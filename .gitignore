@@ -1,0 +1,8 @@
+# test output, renders and packed places; tools/ makes them again
+build/
+# link to tools kept in another project
+.tools
+.DS_Store
+node_modules/
+__pycache__/
+.env*

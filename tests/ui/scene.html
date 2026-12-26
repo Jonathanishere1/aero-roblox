@@ -1,0 +1,68 @@
+<!doctype html><meta charset="utf8"><style>body{margin:0;background:#16181b;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"../../../aero/node_modules/three/build/three.module.js"}}</script>
+<script type="module">
+// Draws a scene written by Fake.scene with plain light, to check shapes and colours. Roblox's own light and materials differ.
+import * as THREE from 'three'
+const q = new URLSearchParams(location.search), name = q.get('f')
+const read = (u, t) => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', u); x.responseType = t; x.onload = () => ok(x.response); x.onerror = no; x.send() })
+const [S, bin] = await Promise.all([read(name + '.json', 'json'), read(name + '.bin', 'arraybuffer')])
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, logarithmicDepthBuffer: true }); R.setSize(innerWidth, innerHeight); document.body.append(R.domElement)
+const scene = new THREE.Scene(), night = q.get('mood') === 'night', studio = q.get('mood') === 'studio'
+scene.background = new THREE.Color(studio ? '#1a1c20' : night ? '#0a0d14' : '#a9bfd3'); if (!studio) scene.fog = new THREE.FogExp2(scene.background, q.get('fog') ?? .00016)
+scene.add(new THREE.HemisphereLight(night ? '#8fa0c0' : '#cfe0f5', '#6f6a58', night ? 1.2 : studio ? .35 : 1.6)); const sun = new THREE.DirectionalLight('#fff1da', night ? 1.4 : studio ? 1.5 : 3); sun.position.set(-.45, .62, .5); scene.add(sun)
+if (q.get('under')) { const u = new THREE.DirectionalLight('#eef3fa', 2); u.position.set(-.2, -1, .3); scene.add(u) }
+const col = (a) => new THREE.Color().setRGB(a[0], a[1], a[2], THREE.SRGBColorSpace)
+const geo = S.meshes.map(([at, n]) => { const f = new Float32Array(bin, at, n * 11), b = new THREE.InterleavedBuffer(f.slice(), 11), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.InterleavedBufferAttribute(b, 3, 0)); g.setAttribute('normal', new THREE.InterleavedBufferAttribute(b, 3, 3)); g.setAttribute('uv', new THREE.InterleavedBufferAttribute(b, 2, 9)); const c = new Float32Array(n * 3), t = new THREE.Color(); for (let i = 0; i < n; i++) { t.setRGB(f[i * 11 + 6], f[i * 11 + 7], f[i * 11 + 8], THREE.SRGBColorSpace); c.set([t.r, t.g, t.b], i * 3) } g.setAttribute('color', new THREE.BufferAttribute(c, 3)); return g })
+const tex = Object.values(S.images).map(([at, w, h]) => { const t = new THREE.DataTexture(new Uint8Array(bin.slice(at, at + w * h * 4)), w, h); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8; t.needsUpdate = true; return t })
+// Roblox materials as roughness, metalness and varnish, and the surroundings Stage.light uses indoors, so that shine can be judged offline
+const SURF = { SmoothPlastic: [.5, 0, 0], Glass: [.35, 0, 1], Foil: [.24, .9, 0], Metal: [.42, .8, 0], Rubber: [.92, 0, 0], Fabric: [.95, 0, 0] }
+if (studio) {
+  const at = 'file:///Applications/RobloxStudio.app/Contents/Resources/', pic = (u) => new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 512; c.getContext('2d').drawImage(i, 0, 0, 512, 512); ok(c) }; i.onerror = () => ok(null); i.src = at + u })
+  const wall = await pic('ExtraContent/textures/ui/LuaApp/graphic/light_bg@3x.png'), lamp = await pic('content/textures/gradient.png')
+  if (wall && lamp) { const c = new THREE.CubeTexture([wall, wall, lamp, wall, wall, wall]); c.colorSpace = THREE.SRGBColorSpace; c.needsUpdate = true; scene.environment = new THREE.PMREMGenerator(R).fromCubemap(c).texture; scene.environmentIntensity = Number(q.get('env') ?? .8) }
+}
+const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.SphereGeometry(.5, 20, 14), cyl = new THREE.CylinderGeometry(.5, .5, 1, 20).rotateZ(Math.PI / 2), mats = new Map()
+for (const p of S.parts) {
+  const key = [p.c, p.t, p.r, p.k, p.x, p.d, p.m >= 0].join(); let m = mats.get(key)
+  if (!m) { const L = SURF[p.k] ?? SURF.SmoothPlastic
+    m = p.k === 'Neon' ? new THREE.MeshBasicMaterial({ color: col(p.c), vertexColors: p.m >= 0 }) : new THREE.MeshPhysicalMaterial({ color: col(p.c), vertexColors: p.m >= 0, roughness: L[0], metalness: L[1], clearcoat: L[2], clearcoatRoughness: .04, map: p.x >= 0 ? tex[p.x] : null }); if (p.t > 0) { m.transparent = true; m.opacity = 1 - p.t; m.depthWrite = false } if (p.d) m.side = THREE.DoubleSide; mats.set(key, m) }
+  const o = new THREE.Mesh(p.m >= 0 ? geo[p.m] : p.y === 'Ball' ? ball : p.y === 'Cylinder' ? cyl : box, m), f = p.f; o.matrixAutoUpdate = false; o.castShadow = p.h && !(p.t > 0); o.receiveShadow = true
+  o.matrix.set(f[3], f[4], f[5], f[0], f[6], f[7], f[8], f[1], f[9], f[10], f[11], f[2], 0, 0, 0, 1).multiply(new THREE.Matrix4().makeScale(...p.s)); scene.add(o)
+}
+// pictures on planes, one for each side
+for (const b of Object.values(S.boards ?? {})) if (b.x >= 0) {
+  const w = b.s[0], h = b.s[1], z = b.s[2] / 2 * (b.face === 'Back' ? 1 : -1), g = new THREE.PlaneGeometry(w, h); if (b.face === 'Front') g.rotateY(Math.PI); g.translate(0, 0, z)
+  const u = g.attributes.uv; for (let i = 0; i < 4; i++) u.setXY(i, b.flip ? 1 - u.getX(i) : u.getX(i), 1 - u.getY(i)) // rows run downwards in Roblox pictures
+  const o = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: tex[b.x], transparent: true, depthWrite: false })), f = b.f; o.matrixAutoUpdate = false; o.matrix.set(f[3], f[4], f[5], f[0], f[6], f[7], f[8], f[1], f[9], f[10], f[11], f[2], 0, 0, 0, 1); scene.add(o)
+}
+// handle adornments: cylinders and cones along the front (−z) axis, balls and paths, drawn over the scene when AlwaysOnTop
+for (const m of Object.values(S.marks ?? {})) {
+  const f = m.f, M = new THREE.Matrix4().set(f[3], f[4], f[5], f[0], f[6], f[7], f[8], f[1], f[9], f[10], f[11], f[2], 0, 0, 0, 1), k = { color: col(m.c), transparent: true, opacity: 1 - m.t, depthTest: !m.top, depthWrite: false, toneMapped: false }, add = (o) => { o.matrixAutoUpdate = false; o.matrix.copy(M); o.renderOrder = 20 + m.z; scene.add(o) }
+  if (m.paths) { for (const p of Object.values(m.paths)) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); add(new THREE.Line(g, new THREE.LineBasicMaterial(k))) } continue }
+  if (m.k.startsWith('Wire')) continue
+  const g = m.k.startsWith('Cyl') ? (m.i > 0 ? new THREE.RingGeometry(m.i, m.r, 72) : new THREE.CylinderGeometry(m.r, m.r, m.h, 24).rotateX(Math.PI / 2)) : m.k.startsWith('Cone') ? new THREE.ConeGeometry(m.r, m.h, 24).rotateX(-Math.PI / 2).translate(0, 0, -m.h / 2) : new THREE.SphereGeometry(m.r, 24, 16)
+  add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ ...k, side: m.i > 0 ? THREE.DoubleSide : THREE.FrontSide })))
+}
+if (q.get('cf')) S.camera = q.get('cf').split(',').map(Number)
+const c = q.get('cam')?.split(',').map(Number), cam = new THREE.PerspectiveCamera(Number(q.get('fov') ?? S.fov), innerWidth / innerHeight, .4, 40000)
+if (c) { cam.position.set(c[0], c[1], c[2]); cam.lookAt(c[3], c[4], c[5]) } else { const f = S.camera; cam.matrixAutoUpdate = false; cam.matrixWorldNeedsUpdate = true; cam.matrix.set(f[3], f[4], f[5], f[0], f[6], f[7], f[8], f[1], f[9], f[10], f[11], f[2], 0, 0, 0, 1) }
+// beams, as ribbons that face the camera
+const rib = Object.values(S.ribbons ?? {}).filter((r) => r.x >= 0)
+if (rib.length) {
+  cam.updateMatrixWorld(true); const eye = c ? cam.position.clone() : new THREE.Vector3().setFromMatrixPosition(cam.matrix), pos = [], uv = [], rgba = []
+  const at = (keys, t, n) => { let i = 0; while (i < keys.length - 2 && keys[i + 1][0] < t) i++; const a = keys[i], b = keys[i + 1], f = (t - a[0]) / Math.max(1e-6, b[0] - a[0]); return Array.from({ length: n }, (_, k) => a[k + 1] + (b[k + 1] - a[k + 1]) * f) }
+  for (const r of rib) { const P = r.p, row = []; for (let i = 0; i <= r.n; i++) { const t = i / r.n, o = 1 - t, k = [o * o * o, 3 * o * o * t, 3 * o * t * t, t * t * t], x = [0, 1, 2].map((d) => k[0] * P[d] + k[1] * P[3 + d] + k[2] * P[6 + d] + k[3] * P[9 + d]); const v = new THREE.Vector3(...x); if (r.z) { const D = eye.clone().sub(v), l = D.length(), k = Math.min(.9, r.z / l); v.add(D.multiplyScalar(k)); r.k = 1 - k } row.push(v) }
+    const V = row.map((p, i) => { const d = row[Math.min(r.n, i + 1)].clone().sub(row[Math.max(0, i - 1)]), s = d.cross(eye.clone().sub(p)).normalize().multiplyScalar(r.w / 2 * (r.k ?? 1)), t = i / r.n; return { a: p.clone().add(s), b: p.clone().sub(s), u: t * r.l + r.o, c: [...at(r.c, t, 3), 1 - at(r.t, t, 1)[0]] } })
+    for (let i = 0; i < r.n; i++) { const A = V[i], B = V[i + 1]; for (const [v, k, y] of [[A, 'a', 0], [A, 'b', 1], [B, 'a', 0], [A, 'b', 1], [B, 'b', 1], [B, 'a', 0]]) { pos.push(...v[k]); uv.push(v.u, y); rgba.push(...v.c) } } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(rgba, 4))
+  const t = tex[rib[0].x]; t.colorSpace = THREE.NoColorSpace
+  scene.add(new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { t: { value: t } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec4 color; varying vec4 c; varying vec2 v; void main() { c = color; v = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);\n#include <logdepthbuf_vertex>\n }', fragmentShader: '#include <common>\n#include <logdepthbuf_pars_fragment>\nuniform sampler2D t; varying vec4 c; varying vec2 v; void main() {\n#include <logdepthbuf_fragment>\n gl_FragColor = vec4(c.rgb, c.a * texture2D(t, v).a); }' })))
+}
+// the sun's shadows, sharp around what the camera looks at
+if (!night && !studio) {
+  const eye = c ? new THREE.Vector3(c[0], c[1], c[2]) : new THREE.Vector3().setFromMatrixPosition(cam.matrix), d = new THREE.Vector3(); cam.updateMatrixWorld(true); cam.getWorldDirection(d); const w = Number(q.get('sh') ?? 420), at = eye.clone().addScaledVector(d, w * .72)
+  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; sun.castShadow = true; sun.shadow.mapSize.set(8192, 8192); const s = sun.shadow.camera; s.left = s.bottom = -w; s.right = s.top = w; s.near = 1; s.far = 6000; sun.shadow.bias = -.0004; sun.shadow.normalBias = .25
+  sun.position.multiplyScalar(2600 / sun.position.length()).add(at); sun.target.position.copy(at); scene.add(sun.target)
+}
+R.render(scene, cam); document.title = 'done'
+</script>

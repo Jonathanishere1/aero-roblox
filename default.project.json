@@ -1,0 +1,55 @@
+{
+  "name": "AERO",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "Aero": {
+        "$path": "src/shared"
+      }
+    },
+    "ServerStorage": {
+      "Assets": {
+        "$path": "src/assets"
+      }
+    },
+    "ServerScriptService": {
+      "AeroServer": {
+        "$path": "src/server"
+      }
+    },
+    "Players": {
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
+    },
+    "StarterPlayer": {
+      "StarterPlayerScripts": {
+        "AeroClient": {
+          "$path": "src/client"
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "Technology": "Unified",
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": true,
+        "GlobalShadows": true,
+        "EnvironmentDiffuseScale": 1,
+        "EnvironmentSpecularScale": 1
+      }
+    },
+    "Workspace": {
+      "$properties": {
+        "StreamingEnabled": false,
+        "Gravity": 0,
+        "FallenPartsDestroyHeight": -50000
+      }
+    },
+    "StarterGui": {
+      "$properties": {
+        "ScreenOrientation": "LandscapeSensor"
+      }
+    }
+  }
+}
